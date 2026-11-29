@@ -1,0 +1,60 @@
+name: SCA
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy SCA
+    runs-on: ubuntu-latest
+
+    container:
+      image: aquasec/trivy:0.67.2
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy SCA
+        run: |
+          mkdir -p reports
+
+          trivy fs \
+            --scanners vuln \
+            --exit-code 0 \
+            --format json \
+            --output reports/trivy-sca.json \
+            .
+
+      - name: Display vulnerability report
+        run: |
+          trivy convert \
+            --scanners vuln \
+            --format table \
+            reports/trivy-sca.json
+
+      - name: Generate SARIF report
+        run: |
+          trivy convert \
+            --format sarif \
+            --output reports/trivy-sca.sarif \
+            reports/trivy-sca.json
+
+      - name: Upload SCA reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sca-reports
+          path: reports/
+          retention-days: 30
+          if-no-files-found: error

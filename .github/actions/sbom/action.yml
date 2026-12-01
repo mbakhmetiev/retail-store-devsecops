@@ -1,0 +1,48 @@
+name: Software Bill of Materials
+description: Generate CycloneDX SBOMs for locally built container images
+
+inputs:
+  images:
+    description: Space-separated list of container image references
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Generate container SBOMs
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+      run: |
+        mkdir -p reports/sbom
+
+        for image in $IMAGES; do
+          echo "Generating SBOM for image: $image"
+
+          docker image inspect "$image" \
+            --format 'Image ID: {{.Id}}'
+
+          name=$(echo "$image" | tr '/:' '__')
+
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache/trivy \
+            -v "$PWD/reports/sbom:/reports" \
+            aquasec/trivy:0.67.2 image \
+            --image-src docker \
+            --format cyclonedx \
+            --output "/reports/${name}.cdx.json" \
+            "$image"
+
+          jq -e '.bomFormat == "CycloneDX"' \
+            "reports/sbom/${name}.cdx.json" > /dev/null
+        done
+
+    - name: Upload SBOM reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: cyclonedx-sbom-reports
+        path: reports/sbom/
+        retention-days: 30
+        if-no-files-found: error

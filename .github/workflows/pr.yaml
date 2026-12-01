@@ -115,3 +115,8 @@ jobs:
         uses: ./.github/actions/container-scan
         with:
           images: ${{ steps.containers.outputs.images }}
+      - name: Generate SBOMs
+        if: steps.containers.outputs.images != ''
+        uses: ./.github/actions/sbom
+        with:
+          images: ${{ steps.containers.outputs.images }}

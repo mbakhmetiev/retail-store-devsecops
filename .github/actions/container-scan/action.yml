@@ -1,0 +1,54 @@
+name: Container Image Security
+description: Scan locally built container images using Trivy
+
+inputs:
+  images:
+    description: Space-separated list of container image references
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Scan container images
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+      run: |
+        mkdir -p reports/container
+
+        for image in $IMAGES; do
+          echo "Scanning image: $image"
+
+          docker image inspect "$image" \
+            --format 'Image ID: {{.Id}}'
+
+          name=$(echo "$image" | tr '/:' '__')
+
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache/trivy \
+            -v "$PWD/reports/container:/reports" \
+            aquasec/trivy:0.67.2 image \
+            --image-src docker \
+            --scanners vuln \
+            --exit-code 0 \
+            --format json \
+            --output "/reports/${name}.json" \
+            "$image"
+
+          docker run --rm \
+            -v "$PWD/reports/container:/reports" \
+            aquasec/trivy:0.67.2 convert \
+            --format sarif \
+            --output "/reports/${name}.sarif" \
+            "/reports/${name}.json"
+        done
+
+    - name: Upload container security reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: trivy-container-reports
+        path: reports/container/
+        retention-days: 30
+        if-no-files-found: error

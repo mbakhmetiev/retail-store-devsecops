@@ -73,10 +73,45 @@ jobs:
             yarn nx affected -t lint,test:integration,test --base=origin/main
           fi
 
-      - name: Containers
+      - name: Select container projects
+        id: containers
+        shell: bash
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            yarn nx run-many -t container --projects=tag:service
+            projects=$(yarn nx show projects \
+              --with-target=container \
+              --json)
           else
-            yarn nx affected -t container --base=origin/main
+            projects=$(yarn nx show projects \
+              --affected \
+              --base=origin/main \
+              --with-target=container \
+              --json)
           fi
+
+          echo "Selected projects: $projects"
+
+          project_list=$(echo "$projects" | jq -r 'join(",")')
+
+          images=$(echo "$projects" | jq -r \
+            'map("retail-store-sample-" + . + ":" + env.GITHUB_SHA) | join(" ")')
+
+          echo "projects=$project_list" >> "$GITHUB_OUTPUT"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+
+      - name: Build container images
+        if: steps.containers.outputs.projects != ''
+        run: |
+          yarn nx run-many \
+            -t container \
+            --projects="${{ steps.containers.outputs.projects }}" \
+            --load=true \
+            --push=false \
+            --tags="retail-store-sample-{projectName}:${GITHUB_SHA}" \
+            --skip-nx-cache
+
+      - name: Container image security
+        if: steps.containers.outputs.images != ''
+        uses: ./.github/actions/container-scan
+        with:
+          images: ${{ steps.containers.outputs.images }}

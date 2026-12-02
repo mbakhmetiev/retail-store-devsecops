@@ -1,0 +1,30 @@
+resource "aws_iam_role" "github_ecr_publish" {
+  name                 = "retail-store-github-ecr-publish"
+  description          = "GitHub Actions role for publishing application images to ECR"
+  max_session_duration = 3600
+
+  assume_role_policy = templatefile(
+    "${path.module}/policies/github-trust.json.tftpl",
+    {
+      oidc_provider_arn  = aws_iam_openid_connect_provider.github.arn
+      oidc_provider_host = local.github_oidc_host
+      github_repository  = var.github_repository
+    }
+  )
+
+  tags = {
+    Name = "retail-store-github-ecr-publish"
+  }
+}
+
+resource "aws_iam_role_policy" "github_ecr_publish" {
+  name = "ecr-image-publishing"
+  role = aws_iam_role.github_ecr_publish.name
+
+  policy = templatefile(
+    "${path.module}/policies/ecr-publish.json.tftpl",
+    {
+      ecr_repository_arns = local.ecr_repository_arns
+    }
+  )
+}

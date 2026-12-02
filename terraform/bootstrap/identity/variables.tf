@@ -17,3 +17,8 @@ variable "ecr_repository_names" {
   description = "Application components with dedicated ECR repositories"
   type        = set(string)
 }
+
+variable "github_oidc_subject" {
+  description = "Exact GitHub Actions OIDC subject authorized to assume the AWS role"
+  type        = string
+}

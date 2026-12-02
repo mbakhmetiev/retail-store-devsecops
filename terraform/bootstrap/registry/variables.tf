@@ -3,11 +3,6 @@ variable "aws_region" {
   type        = string
 }
 
-variable "github_repository" {
-  description = "GitHub repository in owner/repository format"
-  type        = string
-}
-
 variable "ecr_repository_prefix" {
   description = "Prefix for private ECR repository names"
   type        = string

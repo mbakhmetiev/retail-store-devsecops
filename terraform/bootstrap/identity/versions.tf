@@ -9,7 +9,6 @@ terraform {
   }
 
   backend "s3" {
-    key          = "retail-store/bootstrap/terraform.tfstate"
     encrypt      = true
     use_lockfile = true
   }

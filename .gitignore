@@ -2,7 +2,6 @@
 *.tfvars
 .terraform
 *.tfstate*
-*.lock.hcl
 *.log
 .vscode
 reports
@@ -40,3 +39,6 @@ screenshots
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Terraform execution plans
+*.tfplan

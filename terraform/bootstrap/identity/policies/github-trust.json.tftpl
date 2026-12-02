@@ -10,7 +10,7 @@
       "Condition": {
         "StringEquals": {
           "${oidc_provider_host}:aud": "sts.amazonaws.com",
-          "${oidc_provider_host}:sub": "repo:${github_repository}:ref:refs/heads/main"
+          "${oidc_provider_host}:sub": "${github_oidc_subject}"
         }
       }
     }

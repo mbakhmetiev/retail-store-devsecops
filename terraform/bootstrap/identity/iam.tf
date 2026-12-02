@@ -6,9 +6,9 @@ resource "aws_iam_role" "github_ecr_publish" {
   assume_role_policy = templatefile(
     "${path.module}/policies/github-trust.json.tftpl",
     {
-      oidc_provider_arn  = aws_iam_openid_connect_provider.github.arn
-      oidc_provider_host = local.github_oidc_host
-      github_repository  = var.github_repository
+      oidc_provider_arn   = aws_iam_openid_connect_provider.github.arn
+      oidc_provider_host  = local.github_oidc_host
+      github_oidc_subject = var.github_oidc_subject
     }
   )
 

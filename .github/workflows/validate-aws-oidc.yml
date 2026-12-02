@@ -1,0 +1,70 @@
+name: Validate AWS OIDC
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate AWS federation and ECR authentication
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: github-oidc-validation
+          role-duration-seconds: 900
+
+      - name: Validate AWS identity
+        env:
+          EXPECTED_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+          EXPECTED_ROLE_ARN: ${{ vars.AWS_ECR_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+
+          identity=$(aws sts get-caller-identity)
+
+          echo "$identity" | jq .
+
+          account=$(jq -r '.Account' <<< "$identity")
+          arn=$(jq -r '.Arn' <<< "$identity")
+          role_name="${EXPECTED_ROLE_ARN##*/}"
+
+          if [[ "$account" != "$EXPECTED_ACCOUNT" ]]; then
+            echo "ERROR: Unexpected AWS account"
+            exit 1
+          fi
+
+          if [[ "$arn" != arn:*:sts::"${EXPECTED_ACCOUNT}":assumed-role/"${role_name}"/github-oidc-validation ]]; then
+            echo "ERROR: Unexpected assumed role"
+            exit 1
+          fi
+
+          echo "AWS identity successfully validated"
+
+      - name: Authenticate to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Validate ECR registry
+        env:
+          EXPECTED_REGISTRY: ${{ vars.AWS_ECR_REGISTRY }}
+          ACTUAL_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$ACTUAL_REGISTRY" != "$EXPECTED_REGISTRY" ]]; then
+            echo "ERROR: Unexpected ECR registry"
+            exit 1
+          fi
+
+          echo "ECR authentication successfully validated"

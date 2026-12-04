@@ -28,3 +28,22 @@ resource "aws_iam_role_policy" "github_ecr_publish" {
     }
   )
 }
+
+resource "aws_iam_role" "github_infra_deploy" {
+  name                 = "retail-store-github-infra-deploy"
+  description          = "GitHub Actions role for managing disposable AWS infrastructure"
+  max_session_duration = 3600
+
+  assume_role_policy = templatefile(
+    "${path.module}/policies/github-trust.json.tftpl",
+    {
+      oidc_provider_arn   = aws_iam_openid_connect_provider.github.arn
+      oidc_provider_host  = local.github_oidc_host
+      github_oidc_subject = var.github_infra_oidc_subject
+    }
+  )
+
+  tags = {
+    Name = "retail-store-github-infra-deploy"
+  }
+}

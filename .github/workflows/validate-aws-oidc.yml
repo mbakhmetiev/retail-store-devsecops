@@ -7,9 +7,25 @@ permissions: {}
 
 jobs:
   validate:
-    name: Validate AWS federation and ECR authentication
+    name: Validate AWS federation (${{ matrix.name }})
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ECR
+            role_arn: ${{ vars.AWS_ECR_ROLE_ARN }}
+            environment: ""
+            validate_ecr: true
+
+          - name: Infrastructure
+            role_arn: ${{ vars.AWS_INFRA_ROLE_ARN }}
+            environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
+            validate_ecr: false
+
+    environment: ${{ matrix.environment }}
 
     permissions:
       id-token: write
@@ -18,7 +34,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          role-to-assume: ${{ matrix.role_arn }}
           aws-region: ${{ vars.AWS_REGION }}
           allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
           role-session-name: github-oidc-validation
@@ -27,7 +43,7 @@ jobs:
       - name: Validate AWS identity
         env:
           EXPECTED_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
-          EXPECTED_ROLE_ARN: ${{ vars.AWS_ECR_ROLE_ARN }}
+          EXPECTED_ROLE_ARN: ${{ matrix.role_arn }}
         run: |
           set -euo pipefail
 
@@ -52,10 +68,12 @@ jobs:
           echo "AWS identity successfully validated"
 
       - name: Authenticate to Amazon ECR
+        if: matrix.validate_ecr
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Validate ECR registry
+        if: matrix.validate_ecr
         env:
           EXPECTED_REGISTRY: ${{ vars.AWS_ECR_REGISTRY }}
           ACTUAL_REGISTRY: ${{ steps.ecr.outputs.registry }}

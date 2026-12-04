@@ -8,7 +8,7 @@ A reusable cloud-native engineering project designed to provision, deploy, secur
 
 The project uses the AWS Retail Store Sample App as a reference microservices application and extends it with automated DevSecOps pipelines, Infrastructure as Code, GitOps delivery and end-to-end security scenarios.
 
-> **Project status:** Active development. Target architecture and implementation decisions are documented progressively as capabilities are implemented and validated.
+> **Project status:** Active development. Continuous integration, software supply chain security, persistent AWS bootstrap and private ECR image publishing have been implemented and validated. Next milestone: disposable VPC and Amazon EKS provisioning, followed by Argo CD and application deployment.
 
 ## Objectives
 
@@ -36,8 +36,9 @@ flowchart TD
     CI --> SEC[Security Validation]
     SEC --> BUILD[Container Build]
     BUILD --> SCAN[Image Scanning and SBOM]
-    SCAN --> ECR[Amazon ECR]
-    ECR --> GITOPS[GitOps Desired State]
+    SCAN --> PUBLISH[Manual Image Publishing]
+    PUBLISH --> ECR[Private Amazon ECR]
+    ECR -. Image references .-> GITOPS[GitOps Desired State]
     GITOPS --> ARGO[Argo CD]
     ARGO --> EKS[Amazon EKS]
 
@@ -94,11 +95,12 @@ See the [application features documentation](./docs/features.md) for additional 
 | Cloud provider                      | Amazon Web Services           |
 | Infrastructure as Code              | Terraform                     |
 | Container orchestration             | Amazon EKS / Kubernetes       |
-| Container runtime and builds        | Docker / Buildx               |
+| Container builds                    | Docker / Buildx               |
 | Build orchestration                 | Nx                            |
 | Continuous integration              | GitHub Actions                |
 | Container registry                  | Amazon ECR                    |
-| Continuous delivery                 | Argo CD                       |
+| Artifact delivery                   | GitHub Actions / Amazon ECR   |
+| GitOps deployment                   | Argo CD                       |
 | Application packaging               | Helm                          |
 | Application ingress                 | AWS Load Balancer Controller  |
 | TLS                                 | AWS Certificate Manager       |
@@ -106,6 +108,7 @@ See the [application features documentation](./docs/features.md) for additional 
 | Static application security testing | Semgrep                       |
 | Software composition analysis       | Trivy                         |
 | Secrets detection                   | Gitleaks                      |
+| Infrastructure as Code security     | Checkov                       |
 | Container vulnerability scanning    | Trivy                         |
 | Software component inventory        | CycloneDX SBOM                |
 | Application observability           | Prometheus / OpenTelemetry    |
@@ -129,22 +132,33 @@ The CI architecture includes:
 - Container build validation.
 - Optional full application baseline validation.
 
-Dedicated security workflows will introduce:
+Dedicated security workflows provide:
 
-- Static Application Security Testing (SAST).
-- Software Composition Analysis (SCA).
-- Secrets detection.
+- Static Application Security Testing (SAST) with Semgrep.
+- Software Composition Analysis (SCA) with Trivy.
+- Secrets detection with Gitleaks.
+- Infrastructure as Code (IaC) scanning with Checkov.
+
+Reusable composite actions provide container vulnerability scanning and CycloneDX SBOM generation. Security findings are currently report-only; successful workflow execution does not imply the absence of vulnerabilities or exposed secrets.
 
 ### Artifact Delivery
 
-The target artifact delivery pipeline will:
+The artifact delivery pipeline is implemented and validated. Publishing is manually triggered from `main` through the `Publish Build` GitHub Actions workflow.
 
-1. Build container images from application source code.
-2. Scan container images for known vulnerabilities.
-3. Generate Software Bills of Materials (SBOMs).
-4. Publish validated images to private Amazon ECR repositories.
-5. Associate container images with their source Git commit.
-6. Update the GitOps desired state.
+1. Build all six Linux AMD64 container images using Nx and Docker Buildx.
+2. Scan the locally built images with Trivy.
+3. Generate CycloneDX Software Bills of Materials (SBOMs).
+4. Authenticate to AWS using GitHub Actions OIDC and temporary IAM credentials.
+5. Tag and push the same assessed images to private Amazon ECR without rebuilding.
+6. Associate published images with their full source Git commit SHA using immutable tags.
+
+All six repositories have been independently verified following the first successful publication ([workflow run](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47297758385)). ECR stores OCI image indexes; the cart index has been verified to reference an AMD64 image and a Docker attestation manifest.
+
+Manual publishing provides explicit control over application versions, avoids unnecessary builds on documentation-only commits and limits registry storage growth. Existing immutable tags cannot be overwritten with different images. Partial publication failures are not automatically recovered: previously published images remain in ECR, and a rerun may encounter an immutable tag conflict.
+
+> We have deliberately chosen safety and simplicity over automated recovery.
+
+See the [image publishing runbook](./docs/deployment/image-publishing.md) for execution, validation and recovery procedures. Updating the GitOps desired state remains a planned capability.
 
 ### Continuous Deployment
 
@@ -167,7 +181,7 @@ flowchart LR
     E -. Repeat .-> A
 ```
 
-The project will distinguish between persistent foundational resources and disposable workload infrastructure.
+The project distinguishes between persistent foundational resources and disposable workload infrastructure. The AWS bootstrap foundation is implemented: encrypted and versioned S3 remote state with native locking, GitHub OIDC federation, a repository-scoped ECR publishing role and six private ECR repositories. Identity and registry resources use independent Terraform states. DNS, TLS and disposable workload infrastructure remain planned integrations. See the [AWS bootstrap runbook](./docs/deployment/bootstrap.md).
 
 | Persistent Foundation    | Disposable Environment             |
 | ------------------------ | ---------------------------------- |
@@ -211,6 +225,8 @@ Specific security scenarios and their validation procedures will be documented a
 │   └── workflows/        # CI/CD workflows
 ├── docs/
 │   ├── adr/              # Architecture Decision Records
+│   ├── deployment/       # AWS bootstrap and delivery runbooks
+│   ├── security/         # Practical DevSecOps security guides
 │   ├── images/           # Application diagrams and screenshots
 │   └── upstream/         # Original upstream documentation
 ├── oss/                  # Open-source attribution tooling
@@ -254,30 +270,35 @@ The guiding principle is:
 - [x] Validate Nx project discovery and effective targets.
 - [x] Adapt automatic pull request validation.
 - [x] Introduce optional full application validation.
-- [ ] Validate GitHub Actions execution.
-- [ ] Validate full application builds and tests.
-- [ ] Validate container builds.
+- [x] Validate GitHub Actions execution.
+- [x] Validate full application builds and tests.
+- [x] Validate container builds.
 
 ### Software Supply Chain Security
 
-- [ ] Introduce SAST workflow.
-- [ ] Introduce SCA workflow.
-- [ ] Introduce secrets scanning workflow.
-- [ ] Introduce container vulnerability scanning.
-- [ ] Introduce SBOM generation.
+- [x] Introduce SAST workflow.
+- [x] Introduce SCA workflow.
+- [x] Introduce secrets scanning workflow.
+- [x] Introduce IaC security scanning workflow.
+- [x] Introduce container vulnerability scanning.
+- [x] Introduce SBOM generation.
 - [ ] Define security enforcement policies.
 
 ### Artifact Delivery
 
-- [ ] Configure GitHub Actions OIDC federation with AWS.
-- [ ] Provision private ECR repositories.
-- [ ] Implement automated container publishing.
-- [ ] Implement immutable artifact traceability.
+- [x] Configure GitHub Actions OIDC federation with AWS.
+- [x] Provision private ECR repositories.
+- [x] Implement manually triggered container publishing from `main`.
+- [x] Validate publication of all six AMD64 images to private ECR.
+- [x] Implement immutable Git commit SHA tagging.
+- [x] Verify published OCI index digests for all six images.
+
+Automated recovery from immutable tag conflicts and partial publication failures is deliberately deferred. Digest-based GitOps deployment and stronger artifact provenance verification remain future work.
 
 ### Infrastructure and GitOps
 
-- [ ] Establish Terraform foundational resources.
-- [ ] Provision AWS networking and Amazon EKS.
+- [x] Establish Terraform foundational resources.
+- [ ] Provision AWS networking and Amazon EKS — **next milestone**.
 - [ ] Deploy Argo CD.
 - [ ] Implement GitOps application delivery.
 - [ ] Configure application ingress and HTTPS.
@@ -293,10 +314,13 @@ The guiding principle is:
 
 ## Architecture Decision Records
 
-| ADR                                                                | Decision                                         | Status   |
-| ------------------------------------------------------------------ | ------------------------------------------------ | -------- |
-| [ADR-0001](./docs/adr/0001-reuse-upstream-ci.md)                   | Reuse upstream application and CI mechanisms     | Accepted |
-| [ADR-0002](./docs/adr/0002-continuous-integration-and-delivery.md) | Continuous Integration and Delivery Architecture | Accepted |
+| ADR                                                                 | Decision                                         | Status   |
+| ------------------------------------------------------------------- | ------------------------------------------------ | -------- |
+| [ADR-0001](./docs/adr/0001-reuse-upstream-ci.md)                    | Reuse upstream application and CI mechanisms     | Accepted |
+| [ADR-0002](./docs/adr/0002-continuous-integration-and-delivery.md)  | Continuous Integration and Delivery Architecture | Accepted |
+| [ADR-0003](./docs/adr/0003-container-image-security-integration.md) | Container image security integration             | Accepted |
+
+Additional accepted decisions, including the separation of bootstrap identity and registry Terraform states (ADR-0004), are available in the [ADR directory](./docs/adr/).
 
 ## Documentation
 
@@ -305,7 +329,21 @@ The guiding principle is:
 - [Application Features](./docs/features.md)
 - [Developer Guide](./DEVELOPER_GUIDE.md)
 
-Deployment runbooks, security scenarios and validation procedures will be introduced progressively.
+### Deployment runbooks
+
+- [AWS bootstrap](./docs/deployment/bootstrap.md)
+- [Private ECR image publishing](./docs/deployment/image-publishing.md)
+
+### Software supply chain security guides
+
+- [Static application security testing](./docs/security/sast.md)
+- [Software composition analysis](./docs/security/sca.md)
+- [Secrets detection](./docs/security/secrets.md)
+- [Infrastructure as Code security](./docs/security/iac.md)
+- [Container image security](./docs/security/container-security.md)
+- [Software Bills of Materials](./docs/security/sbom.md)
+
+Additional deployment runbooks, security scenarios and validation procedures will be introduced progressively.
 
 ## Acknowledgements
 

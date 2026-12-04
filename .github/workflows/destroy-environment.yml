@@ -1,0 +1,75 @@
+name: Destroy Environment
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: disposable-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: Destroy EKS infrastructure
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
+    timeout-minutes: 60
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup mise
+        uses: jdx/mise-action@v3
+        with:
+          install: false
+
+      - name: Install infrastructure tools
+        run: |
+          mise install github:eksctl-io/eksctl
+          eksctl version
+          aws --version
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: github-eks-destroy
+          role-duration-seconds: 3600
+
+      - name: Validate configuration
+        run: |
+          : "${AWS_REGION:?AWS_REGION is required}"
+          : "${EKS_CLUSTER_NAME:?EKS_CLUSTER_NAME is required}"
+
+      - name: Delete EKS cluster
+        run: |
+          eksctl delete cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION" \
+            --wait
+
+      - name: Verify CloudFormation cleanup
+        run: |
+          stacks=$(aws cloudformation list-stacks \
+            --query "StackSummaries[?starts_with(StackName, 'eksctl-${EKS_CLUSTER_NAME}-') && StackStatus!='DELETE_COMPLETE'].[StackName,StackStatus]" \
+            --output json)
+
+          echo "$stacks"
+
+          if [[ "$stacks" != "[]" ]]; then
+            echo "::error::Remaining CloudFormation stacks detected"
+            exit 1
+          fi

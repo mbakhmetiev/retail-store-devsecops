@@ -1,0 +1,105 @@
+name: Deploy Environment
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: disposable-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Provision EKS infrastructure
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
+    timeout-minutes: 60
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      EKS_KUBERNETES_VERSION: ${{ vars.EKS_KUBERNETES_VERSION }}
+      EKS_AVAILABILITY_ZONE_1: ${{ vars.EKS_AVAILABILITY_ZONE_1 }}
+      EKS_AVAILABILITY_ZONE_2: ${{ vars.EKS_AVAILABILITY_ZONE_2 }}
+      EKS_VPC_CIDR: ${{ vars.EKS_VPC_CIDR }}
+      EKS_NAT_GATEWAY: ${{ vars.EKS_NAT_GATEWAY }}
+      EKS_NODEGROUP_NAME: ${{ vars.EKS_NODEGROUP_NAME }}
+      EKS_NODE_INSTANCE_TYPE: ${{ vars.EKS_NODE_INSTANCE_TYPE }}
+      EKS_NODE_DESIRED_CAPACITY: ${{ vars.EKS_NODE_DESIRED_CAPACITY }}
+      EKS_NODE_MIN_SIZE: ${{ vars.EKS_NODE_MIN_SIZE }}
+      EKS_NODE_MAX_SIZE: ${{ vars.EKS_NODE_MAX_SIZE }}
+      EKS_NODE_VOLUME_SIZE: ${{ vars.EKS_NODE_VOLUME_SIZE }}
+      EKS_NODE_VOLUME_TYPE: ${{ vars.EKS_NODE_VOLUME_TYPE }}
+      EKS_NODE_AMI_FAMILY: ${{ vars.EKS_NODE_AMI_FAMILY }}
+      PROJECT_NAME: ${{ vars.PROJECT_NAME }}
+      ENVIRONMENT: ${{ vars.ENVIRONMENT }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup mise
+        uses: jdx/mise-action@v3
+        with:
+          install: false
+
+      - name: Install infrastructure tools
+        run: |
+          mise install github:eksctl-io/eksctl kubectl
+          eksctl version
+          kubectl version --client
+          aws --version
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: github-eks-deploy
+          role-duration-seconds: 3600
+
+      - name: Render EKS configuration
+        shell: bash
+        run: |
+          template=deploy/eks/cluster.yaml.tpl
+
+          for variable in $(envsubst --variables "$(cat "$template")" | sort -u); do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "::error::Missing configuration variable: $variable"
+              exit 1
+            fi
+          done
+
+          envsubst < "$template" > "$RUNNER_TEMP/cluster.yaml"
+          cat "$RUNNER_TEMP/cluster.yaml"
+
+      - name: Validate EKS configuration
+        run: |
+          eksctl create cluster \
+            -f "$RUNNER_TEMP/cluster.yaml" \
+            --dry-run
+
+      - name: Create EKS cluster
+        run: |
+          eksctl create cluster \
+            -f "$RUNNER_TEMP/cluster.yaml"
+
+      - name: Verify EKS infrastructure
+        run: |
+          aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --query 'cluster.{Name:name,Status:status,Version:version}'
+
+          aws eks update-kubeconfig \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION"
+
+          kubectl get nodes -o wide
+          kubectl get pods -A

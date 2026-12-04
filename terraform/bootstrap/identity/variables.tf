@@ -27,3 +27,8 @@ variable "github_infra_oidc_subject" {
   description = "Exact GitHub Actions OIDC subject authorized to manage disposable infrastructure"
   type        = string
 }
+
+variable "eks_cluster_name" {
+  description = "Name of the disposable EKS cluster managed by GitHub Actions"
+  type        = string
+}

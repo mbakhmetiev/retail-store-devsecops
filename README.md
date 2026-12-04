@@ -8,7 +8,7 @@ A reusable cloud-native engineering project designed to provision, deploy, secur
 
 The project uses the AWS Retail Store Sample App as a reference microservices application and extends it with automated DevSecOps pipelines, Infrastructure as Code, GitOps delivery and end-to-end security scenarios.
 
-> **Project status:** Active development. Continuous integration, software supply chain security, persistent AWS bootstrap and private ECR image publishing have been implemented and validated. Next milestone: disposable VPC and Amazon EKS provisioning, followed by Argo CD and application deployment.
+> **Project status:** Active development. Continuous integration, software supply chain security, persistent AWS bootstrap and private ECR image publishing have been implemented and validated. Automated disposable VPC and Amazon EKS provisioning and destruction have also been validated. Next milestone: Argo CD and GitOps application deployment.
 
 ## Objectives
 
@@ -27,7 +27,7 @@ The target architecture combines four complementary engineering domains:
 
 - **Application engineering:** Microservices, application builds, testing and containerization.
 - **DevSecOps:** Automated CI, security scanning, artifact management and GitOps delivery.
-- **Cloud infrastructure:** Terraform-managed AWS infrastructure and Amazon EKS.
+- **Cloud infrastructure:** Terraform-managed persistent AWS foundation and eksctl/CloudFormation-managed disposable Amazon EKS infrastructure.
 - **Security engineering:** Cloud security posture, workload protection, runtime security, detection and response.
 
 ```mermaid
@@ -42,8 +42,12 @@ flowchart TD
     GITOPS --> ARGO[Argo CD]
     ARGO --> EKS[Amazon EKS]
 
-    TF[Terraform] --> EKS
-    TF --> AWS[AWS Infrastructure]
+    TF[Terraform] --> FOUNDATION[Persistent AWS Foundation]
+    FOUNDATION --> ECR
+    FOUNDATION --> LIFECYCLE[GitHub Actions Infrastructure Lifecycle]
+    LIFECYCLE --> EKSC[eksctl / CloudFormation]
+    EKSC --> AWS[Disposable VPC and Networking]
+    EKSC --> EKS
     AWS --> EKS
 
     USER[Application Users] --> ALB[Application Load Balancer]
@@ -90,28 +94,28 @@ See the [application features documentation](./docs/features.md) for additional 
 
 ## Technology Stack
 
-| Domain                              | Technology                    |
-| ----------------------------------- | ----------------------------- |
-| Cloud provider                      | Amazon Web Services           |
-| Infrastructure as Code              | Terraform                     |
-| Container orchestration             | Amazon EKS / Kubernetes       |
-| Container builds                    | Docker / Buildx               |
-| Build orchestration                 | Nx                            |
-| Continuous integration              | GitHub Actions                |
-| Container registry                  | Amazon ECR                    |
-| Artifact delivery                   | GitHub Actions / Amazon ECR   |
-| GitOps deployment                   | Argo CD                       |
-| Application packaging               | Helm                          |
-| Application ingress                 | AWS Load Balancer Controller  |
-| TLS                                 | AWS Certificate Manager       |
-| Cloud authentication                | GitHub Actions OIDC / AWS IAM |
-| Static application security testing | Semgrep                       |
-| Software composition analysis       | Trivy                         |
-| Secrets detection                   | Gitleaks                      |
-| Infrastructure as Code security     | Checkov                       |
-| Container vulnerability scanning    | Trivy                         |
-| Software component inventory        | CycloneDX SBOM                |
-| Application observability           | Prometheus / OpenTelemetry    |
+| Domain                              | Technology                          |
+| ----------------------------------- | ----------------------------------- |
+| Cloud provider                      | Amazon Web Services                 |
+| Infrastructure as Code              | Terraform / eksctl / CloudFormation |
+| Container orchestration             | Amazon EKS / Kubernetes             |
+| Container builds                    | Docker / Buildx                     |
+| Build orchestration                 | Nx                                  |
+| Continuous integration              | GitHub Actions                      |
+| Container registry                  | Amazon ECR                          |
+| Artifact delivery                   | GitHub Actions / Amazon ECR         |
+| GitOps deployment                   | Argo CD                             |
+| Application packaging               | Helm                                |
+| Application ingress                 | AWS Load Balancer Controller        |
+| TLS                                 | AWS Certificate Manager             |
+| Cloud authentication                | GitHub Actions OIDC / AWS IAM       |
+| Static application security testing | Semgrep                             |
+| Software composition analysis       | Trivy                               |
+| Secrets detection                   | Gitleaks                            |
+| Infrastructure as Code security     | Checkov                             |
+| Container vulnerability scanning    | Trivy                               |
+| Software component inventory        | CycloneDX SBOM                      |
+| Application observability           | Prometheus / OpenTelemetry          |
 
 The technology stack includes both existing upstream capabilities and planned integrations.
 
@@ -181,7 +185,7 @@ flowchart LR
     E -. Repeat .-> A
 ```
 
-The project distinguishes between persistent foundational resources and disposable workload infrastructure. The AWS bootstrap foundation is implemented: encrypted and versioned S3 remote state with native locking, GitHub OIDC federation, a repository-scoped ECR publishing role and six private ECR repositories. Identity and registry resources use independent Terraform states. DNS, TLS and disposable workload infrastructure remain planned integrations. See the [AWS bootstrap runbook](./docs/deployment/bootstrap.md).
+The project distinguishes between persistent foundational resources and disposable workload infrastructure. The AWS bootstrap foundation is implemented: encrypted and versioned S3 remote state with native locking, GitHub OIDC federation, a repository-scoped ECR publishing role and six private ECR repositories. Identity and registry resources use independent Terraform states. A dedicated infrastructure deployment role is also implemented. Existing Route 53 and ACM resources will be reused; application DNS and HTTPS integration remain planned. See the [AWS bootstrap runbook](./docs/deployment/bootstrap.md).
 
 | Persistent Foundation    | Disposable Environment             |
 | ------------------------ | ---------------------------------- |
@@ -193,7 +197,22 @@ The project distinguishes between persistent foundational resources and disposab
 | TLS certificate          | Application DNS record             |
 |                          | Environment-specific data services |
 
-Infrastructure destruction will account for Kubernetes-managed AWS resources and their dependencies to minimize orphaned resources and unnecessary cloud costs.
+### Validated EKS lifecycle
+
+GitHub Actions provisions and destroys standard EKS using eksctl and CloudFormation, independently of the persistent Terraform states. Both workflows are manually dispatched from `main` and use temporary AWS credentials through the dedicated infrastructure environment.
+
+The validated configuration uses Kubernetes 1.36, two availability zones, a single NAT gateway and three private AMD64 `t3.medium` worker nodes with encrypted gp3 storage. The infrastructure role has cluster-wide administrative access through EKS access entries; human Kubernetes access is deferred.
+
+| Operation                                                                                       | Result                                                           | Duration |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------- |
+| [Provision EKS](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47398940784) | Successful; three Ready nodes and eight running core system pods | 23m 08s  |
+| [Destroy EKS](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47405069686)   | Successful; no remaining cluster or active project stacks        | 14m 49s  |
+
+Post-destruction checks found no active project-tagged EC2 instances, EBS volumes or VPCs. Both persistent Terraform roots reported no changes. These checks do not exclude untagged orphan resources; NAT gateways and Elastic IPs were not independently checked in the final cycle. Metrics Server readiness was not verified before teardown.
+
+See the [EKS provisioning runbook](./docs/deployment/eks-provisioning.md) for configuration, execution, IAM troubleshooting, validation and known limitations.
+
+Future application-level destruction must account for Kubernetes-managed AWS resources and their dependencies, including load balancers, storage and application DNS records.
 
 ## Security Scenarios
 
@@ -223,6 +242,7 @@ Specific security scenarios and their validation procedures will be documented a
 ├── .github/
 │   ├── actions/          # Reusable composite actions
 │   └── workflows/        # CI/CD workflows
+├── deploy/               # Disposable EKS configuration
 ├── docs/
 │   ├── adr/              # Architecture Decision Records
 │   ├── deployment/       # AWS bootstrap and delivery runbooks
@@ -298,12 +318,16 @@ Automated recovery from immutable tag conflicts and partial publication failures
 ### Infrastructure and GitOps
 
 - [x] Establish Terraform foundational resources.
-- [ ] Provision AWS networking and Amazon EKS — **next milestone**.
-- [ ] Deploy Argo CD.
+- [x] Provision AWS networking and Amazon EKS through GitHub Actions.
+- [x] Validate three Ready worker nodes and infrastructure role Kubernetes administration.
+- [x] Validate recovery from partial provisioning failure.
+- [x] Validate full EKS destruction and persistent Terraform foundation preservation.
+- [ ] Deploy Argo CD — **next milestone**.
 - [ ] Implement GitOps application delivery.
 - [ ] Configure application ingress and HTTPS.
 - [ ] Validate application deployment.
-- [ ] Automate environment deployment and destruction.
+- [ ] Extend the validated infrastructure lifecycle to application deployment and teardown.
+- [ ] Validate source-to-website promotion and GitOps rollback.
 
 ### Security Validation
 
@@ -333,6 +357,7 @@ Additional accepted decisions, including the separation of bootstrap identity an
 
 - [AWS bootstrap](./docs/deployment/bootstrap.md)
 - [Private ECR image publishing](./docs/deployment/image-publishing.md)
+- [Amazon EKS provisioning and destruction](./docs/deployment/eks-provisioning.md)
 
 ### Software supply chain security guides
 

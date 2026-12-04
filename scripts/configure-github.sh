@@ -26,6 +26,10 @@ AWS_ECR_ROLE_ARN=$(terraform \
   -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
   output -raw github_ecr_publish_role_arn)
 
+AWS_INFRA_ROLE_ARN=$(terraform \
+  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  output -raw github_infra_deploy_role_arn)
+
 AWS_ECR_REGISTRY=$(terraform \
   -chdir="${PROJECT_ROOT}/terraform/bootstrap/registry" \
   output -raw ecr_registry)
@@ -33,6 +37,7 @@ AWS_ECR_REGISTRY=$(terraform \
 : "${AWS_ACCOUNT_ID:?Unable to retrieve AWS account ID}"
 : "${AWS_ECR_ROLE_ARN:?Unable to retrieve IAM role ARN}"
 : "${AWS_ECR_REGISTRY:?Unable to retrieve ECR registry}"
+: "${AWS_INFRA_ROLE_ARN:?Unable to retrieve infrastructure IAM role ARN}"
 
 if [[ "$AWS_ECR_ROLE_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":role/* ]]; then
   echo "ERROR: IAM role belongs to an unexpected AWS account" >&2
@@ -44,12 +49,18 @@ if [[ "$AWS_ECR_REGISTRY" != "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}."* ]]; the
   exit 1
 fi
 
+if [[ "$AWS_INFRA_ROLE_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":role/* ]]; then
+  echo "ERROR: Infrastructure IAM role belongs to an unexpected AWS account" >&2
+  exit 1
+fi
+
 echo "=== Configuration ==="
 echo "GitHub repository: ${GITHUB_REPOSITORY}"
 echo "AWS account:       ${AWS_ACCOUNT_ID}"
 echo "AWS region:        ${AWS_REGION}"
 echo "IAM role ARN:      ${AWS_ECR_ROLE_ARN}"
 echo "ECR registry:      ${AWS_ECR_REGISTRY}"
+echo "Infra role ARN:    ${AWS_INFRA_ROLE_ARN}"
 
 echo "=== Configuring GitHub Actions variables ==="
 
@@ -77,7 +88,8 @@ for variable in \
   EKS_NODE_AMI_FAMILY \
   PROJECT_NAME \
   ENVIRONMENT \
-  INFRA_DEPLOYMENT_ENVIRONMENT
+  INFRA_DEPLOYMENT_ENVIRONMENT \
+  AWS_INFRA_ROLE_ARN
 do
   if [[ -z "${!variable:-}" ]]; then
     echo "ERROR: ${variable} is required" >&2

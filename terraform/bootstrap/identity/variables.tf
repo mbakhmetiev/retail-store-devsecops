@@ -22,3 +22,8 @@ variable "github_oidc_subject" {
   description = "Exact GitHub Actions OIDC subject authorized to assume the AWS role"
   type        = string
 }
+
+variable "github_infra_oidc_subject" {
+  description = "Exact GitHub Actions OIDC subject authorized to manage disposable infrastructure"
+  type        = string
+}

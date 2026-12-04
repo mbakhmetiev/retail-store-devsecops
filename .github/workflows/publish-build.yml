@@ -2,18 +2,13 @@ name: Publish Build
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Version"
-        required: true
 
-permissions:
-  id-token: write
-  contents: write
+permissions: {}
 
 jobs:
   artifacts:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/artifacts.yaml
-    with:
-      version: ${{ inputs.version }}
-    secrets: inherit

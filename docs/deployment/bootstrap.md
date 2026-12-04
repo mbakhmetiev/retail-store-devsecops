@@ -8,24 +8,26 @@ The bootstrap separates identity and registry resources into independent Terrafo
 
 ```mermaid
 flowchart TD
-    GH[GitHub Actions - main] -->|OIDC token| STS[AWS STS]
+    GH[GitHub Actions - main] -->|Branch or environment OIDC token| STS[AWS STS]
     STS -->|Temporary credentials| ROLE[IAM ECR publishing role]
+    STS -->|Temporary credentials| INFRA[IAM infrastructure role]
     OIDC[GitHub OIDC provider] --> STS
     ROLE -->|Scoped publishing permissions| ECR[Six private ECR repositories]
     I[Terraform bootstrap/identity] --> OIDC
     I --> ROLE
+    I --> INFRA
     R[Terraform bootstrap/registry] --> ECR
     I -->|Identity state| S3[S3 state backend]
     R -->|Registry state| S3
 ```
 
-| Component                                | Lifecycle                           | Management                        |
-| ---------------------------------------- | ----------------------------------- | --------------------------------- |
-| S3 state bucket                          | Persistent                          | `scripts/bootstrap-state.sh`      |
-| GitHub OIDC provider and publishing role | Persistent                          | `terraform/bootstrap/identity`    |
-| Private ECR repositories                 | Persistent, independently removable | `terraform/bootstrap/registry`    |
-| GitHub Actions repository variables      | Persistent configuration            | Bootstrap configuration script    |
-| VPC, EKS, application and load balancer  | Disposable; future deployment stage | Separate deployment configuration |
+| Component                               | Lifecycle                           | Management                     |
+| --------------------------------------- | ----------------------------------- | ------------------------------ |
+| S3 state bucket                         | Persistent                          | `scripts/bootstrap-state.sh`   |
+| GitHub OIDC provider and both IAM roles | Persistent                          | `terraform/bootstrap/identity` |
+| Private ECR repositories                | Persistent, independently removable | `terraform/bootstrap/registry` |
+| GitHub Actions repository variables     | Persistent configuration            | `scripts/configure-github.sh`  |
+| VPC, EKS, application and load balancer | Disposable; provisioning pending    | eksctl / GitHub Actions        |
 
 Keeping identity and registry state separate allows registry maintenance without recreating the federation configuration. Both modules use the same repository naming inputs; identity constructs repository ARNs without reading registry remote state. Keep those inputs consistent.
 
@@ -44,7 +46,7 @@ terraform version
 gh auth status
 ```
 
-The local AWS identity provisions the foundation. The GitHub Actions identity is a separate, restricted role and is not intended to provision infrastructure.
+The local AWS identity provisions the foundation. GitHub Actions uses separate restricted identities for ECR publishing and disposable infrastructure management. Infrastructure federation is validated; provisioning permissions are pending.
 
 ## 3. Environment configuration
 
@@ -68,6 +70,8 @@ export TF_STATE_KEY_REGISTRY="retail-store/bootstrap/registry/terraform.tfstate"
 export TF_VAR_ecr_repository_prefix="retail-store-sample"
 export TF_VAR_ecr_repository_names='["cart","catalog","checkout","orders","ui","load-generator"]'
 export TF_VAR_github_oidc_subject="repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID:ref:refs/heads/main"
+export INFRA_DEPLOYMENT_ENVIRONMENT="infrastructure"
+export TF_VAR_github_infra_oidc_subject="repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID:environment:${INFRA_DEPLOYMENT_ENVIRONMENT}"
 ```
 
 The exact OIDC subject must match the token issued for the repository (see section 5). The legacy `TF_VAR_github_repository` setting may remain in the template; it is not the authoritative trust subject.
@@ -116,7 +120,7 @@ Native S3 state locking uses a lock object alongside each state key. The provisi
 
 ## 5. Configure the GitHub OIDC subject
 
-The AWS trust policy authorizes an exact GitHub token subject for `main`, not a wildcard repository or branch pattern.
+Each AWS role trust policy authorizes an exact GitHub token subject, not a wildcard repository or branch pattern. The ECR role uses the `main` branch subject; the infrastructure role uses the `infrastructure` environment subject.
 
 Inspect the repository identifiers:
 
@@ -134,12 +138,14 @@ gh api "repos/${GITHUB_REPOSITORY}" \
 
 Set the result as `TF_VAR_github_oidc_subject` in `.env`, then source the file again. This is the format validated for this project. Repositories using legacy claims may instead emit `repo:OWNER/REPOSITORY:ref:refs/heads/main`. Custom subject templates and environment-based workflows can also change the claim. Repository metadata alone does not establish which format is emitted: confirm against the actual claim or applicable repository OIDC configuration.
 
-The trust policy uses the GitHub OIDC provider as its federated principal, `sts:AssumeRoleWithWebIdentity` as its action, and exact `StringEquals` conditions for:
+For the infrastructure role, set `TF_VAR_github_infra_oidc_subject` using the same immutable repository identifiers and the suffix `:environment:infrastructure`. Both subject formats have been validated through STS. The GitHub environment restricts deployments to `main`; the environment subject itself does not encode the branch.
+
+The shared trust policy template `policies/github-trust.json.tftpl` uses the GitHub OIDC provider as its federated principal, `sts:AssumeRoleWithWebIdentity` as its action, and exact `StringEquals` conditions for:
 
 - `token.actions.githubusercontent.com:aud`: `sts.amazonaws.com`
 - `token.actions.githubusercontent.com:sub`: the configured subject
 
-No static AWS credentials are required in GitHub. The provider has a Terraform `prevent_destroy` lifecycle guard.
+No static AWS credentials are required in GitHub.
 
 ## 6. Provision identity and registry
 
@@ -181,7 +187,7 @@ Review each plan before applying. If the OIDC provider already exists in the acc
 
 ### Identity resources
 
-The module creates the GitHub OIDC provider, `retail-store-github-ecr-publish` IAM role and its inline `ecr-image-publishing` policy. The role maximum session duration is 3600 seconds; the validation workflow requests 900 seconds.
+The module creates the GitHub OIDC provider, `retail-store-github-ecr-publish` IAM role and its inline `ecr-image-publishing` policy. The module also creates `retail-store-github-infra-deploy`, reusing the provider and trust template with the environment-specific subject. Both roles have a maximum session duration of 3600 seconds; the validation workflow requests 900 seconds.
 
 The permission policy grants `ecr:GetAuthorizationToken` on `*` (this operation does not support repository-level scoping). The following operations are restricted to the six configured repository ARNs:
 
@@ -193,6 +199,8 @@ The permission policy grants `ecr:GetAuthorizationToken` on `*` (this operation 
 - `ecr:BatchGetImage`
 
 This is a dedicated publishing policy, not a general ECR administration or deployment policy. It does not grant repository deletion or full image pull permissions.
+
+The infrastructure role currently has no attached managed or inline permissions policies. Its trust relationship was validated independently before granting eksctl permissions.
 
 ### Registry resources
 
@@ -213,6 +221,11 @@ aws iam get-role-policy --role-name retail-store-github-ecr-publish \
 aws iam list-attached-role-policies --role-name retail-store-github-ecr-publish
 aws iam list-role-policies --role-name retail-store-github-ecr-publish
 
+aws iam get-role --role-name retail-store-github-infra-deploy \
+  --query 'Role.{Arn:Arn,Trust:AssumeRolePolicyDocument,MaxSessionDuration:MaxSessionDuration}'
+aws iam list-attached-role-policies --role-name retail-store-github-infra-deploy
+aws iam list-role-policies --role-name retail-store-github-infra-deploy
+
 aws ecr describe-repositories --region "$AWS_REGION" \
   --query "repositories[?starts_with(repositoryName, '${TF_VAR_ecr_repository_prefix}-')].{Name:repositoryName,Tags:imageTagMutability,Encryption:encryptionConfiguration.encryptionType,ScanOnPush:imageScanningConfiguration.scanOnPush}"
 ```
@@ -226,39 +239,30 @@ terraform -chdir=terraform/bootstrap/registry plan
 
 ## 8. Configure GitHub Actions
 
-The repository bootstrap configuration script retrieves the AWS account through STS, the role ARN from the identity module output and the registry hostname from the registry module output. It checks account and region consistency before setting the following repository variables with `gh variable set`:
+The centralized `scripts/configure-github.sh` script retrieves the AWS account through STS, both role ARNs from the identity module outputs and the registry hostname from the registry module output. It checks account and region consistency and synchronizes repository variables, including:
 
-| Variable           | Source                                        |
-| ------------------ | --------------------------------------------- |
-| `AWS_ACCOUNT_ID`   | `aws sts get-caller-identity`                 |
-| `AWS_REGION`       | Local environment                             |
-| `AWS_ECR_ROLE_ARN` | Identity output `github_ecr_publish_role_arn` |
-| `AWS_ECR_REGISTRY` | Registry output `ecr_registry`                |
-
-Run the committed configuration script in `scripts/` (locate it by searching for `gh variable set` if necessary):
-
-```bash
-git grep -l 'gh variable set' -- scripts/
-```
-
-The script can be rerun to update existing variables. Updates are not atomic; rerun after correcting any partial failure. Alternatively, the equivalent manual configuration is:
+| Variable                       | Source                                         |
+| ------------------------------ | ---------------------------------------------- |
+| `AWS_ACCOUNT_ID`               | `aws sts get-caller-identity`                  |
+| `AWS_REGION`                   | Local environment                              |
+| `AWS_ECR_ROLE_ARN`             | Identity output `github_ecr_publish_role_arn`  |
+| `AWS_INFRA_ROLE_ARN`           | Identity output `github_infra_deploy_role_arn` |
+| `AWS_ECR_REGISTRY`             | Registry output `ecr_registry`                 |
+| `INFRA_DEPLOYMENT_ENVIRONMENT` | Local environment                              |
 
 ```bash
-AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-AWS_ECR_ROLE_ARN=$(terraform -chdir=terraform/bootstrap/identity output -raw github_ecr_publish_role_arn)
-AWS_ECR_REGISTRY=$(terraform -chdir=terraform/bootstrap/registry output -raw ecr_registry)
-for variable in AWS_ACCOUNT_ID AWS_REGION AWS_ECR_ROLE_ARN AWS_ECR_REGISTRY; do
-  gh variable set "$variable" --repo "$GITHUB_REPOSITORY" --body "${!variable}"
-done
-
+source .env
+./scripts/configure-github.sh
 gh variable list --repo "$GITHUB_REPOSITORY"
 ```
+
+The script also synchronizes deployment parameters and configures the main-only infrastructure environment (see [EKS provisioning](eks-provisioning.md)). Consecutive executions succeeded. Updates are not atomic; rerun after correcting any partial failure.
 
 Confirm the values refer to the intended account, region, role and registry. These are configuration identifiers, not credentials. The AWS access key, secret key and session token are obtained dynamically through OIDC.
 
 ## 9. Validate federation and ECR authentication
 
-The manual workflow `.github/workflows/validate-aws-oidc.yml` runs only on `main`. It uses job-level `id-token: write`, `aws-actions/configure-aws-credentials@v6.3.1` with `allowed-account-ids`, a 900-second requested role session and `aws-actions/amazon-ecr-login@v2`. It explicitly checks the STS account, assumed role ARN and registry hostname. No image is pushed by this workflow.
+The manual workflow `.github/workflows/validate-aws-oidc.yml` runs only on `main`. A matrix executes the same identity validation for both roles on independent runners, with `fail-fast: false`. The ECR entry uses an empty environment value and runs ECR authentication and registry checks; the infrastructure entry uses `INFRA_DEPLOYMENT_ENVIRONMENT` and skips those checks. Each execution uses job-level `id-token: write`, `aws-actions/configure-aws-credentials@v6.3.1` with `allowed-account-ids`, a 900-second requested role session and `aws-actions/amazon-ecr-login@v2`. It explicitly checks the STS account, assumed role ARN and registry hostname. No image is pushed by this workflow.
 
 ```bash
 gh workflow run validate-aws-oidc.yml --repo "$GITHUB_REPOSITORY" --ref main
@@ -284,13 +288,13 @@ ECR authentication successfully validated
 Logging out of registry ...
 ```
 
-The successful [validation run 46960108471](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/46960108471) on 2026-12-02 confirms the upgraded action, role assumption, identity and registry checks, credential masking in the log and ECR logout. The previous unsupported-input and Node.js 20 warnings are absent. An internal AWS SDK `JsonCodec2` warning from the ECR login action remains non-blocking.
+The successful [validation run 47359163200](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47359163200) on 2026-12-04 completed in 14 seconds. Both matrix jobs passed: ECR (9 seconds) and Infrastructure (6 seconds). The logs confirmed the expected assumed role ARNs and successful ECR authentication. The empty environment value preserved the ECR branch-based trust relationship in this run. Infrastructure federation succeeded without attached permissions policies.
 
 ## 10. Troubleshooting
 
 ### STS denies AssumeRoleWithWebIdentity
 
-Check the provider ARN, audience, exact subject and branch. Inspect CloudTrail in the appropriate region for the failed STS event:
+Check the provider ARN, audience, exact subject, branch and deployment environment. Inspect CloudTrail in the appropriate region for the failed STS event:
 
 ```bash
 aws cloudtrail lookup-events --region "$AWS_REGION" \
@@ -328,7 +332,7 @@ During implementation, a GitHub outage delayed PR checks; they eventually execut
 
 Routine application teardown must not destroy the bootstrap resources. Keep the S3 backend, federation and registry available for future deployment cycles. ECR image storage can incur charges even when the application is not deployed; review unused images and retention needs separately.
 
-For intentional full decommissioning, first stop publishing and destroy dependent application infrastructure using its own lifecycle procedure. Review image retention and remove unneeded images before destroying nonempty ECR repositories. Review a registry destroy plan separately from identity. The OIDC provider is protected by `prevent_destroy`; removing that guard requires an explicit decision and verification that no other role depends on the provider. Remove stale GitHub variables only when no longer needed. Back up state securely and retire the versioned S3 backend last, after all dependent states are no longer required. Never delete state objects as a substitute for destroying resources.
+For intentional full decommissioning, first stop publishing and destroy dependent application infrastructure using its own lifecycle procedure. Review image retention and remove unneeded images before destroying nonempty ECR repositories. Review a registry destroy plan separately from identity. Before destroying the shared OIDC provider, verify that no other role depends on it. Remove stale GitHub variables only when no longer needed. Back up state securely and retire the versioned S3 backend last, after all dependent states are no longer required. Never delete state objects as a substitute for destroying resources.
 
 ## 12. Validation scope and next stage
 
@@ -336,9 +340,9 @@ The bootstrap implementation is complete. State separation, resource configurati
 
 Remaining validation and hardening:
 
-- Actual image push authorization and immutable-tag rerun behavior: validate during private ECR publishing.
+- Private ECR publishing has succeeded; see [image publishing](image-publishing.md) for the publishing procedure and immutable-tag recovery limitations.
 - Negative OIDC trust tests and concurrent S3 lock contention: not yet exercised.
-- Review main branch protection, privileged workflow triggers and full-SHA action pinning before relying on automated publishing in a higher-trust environment. The exact repository/main subject is not a workflow-specific authorization boundary.
+- Review main branch protection, privileged workflow triggers and full-SHA action pinning before relying on automated publishing in a higher-trust environment. Neither exact subject is a workflow-specific authorization boundary. Negative environment authorization tests remain pending.
 - Security scans currently include report-only checks; successful CI execution does not imply absence of vulnerabilities or secrets.
 
-The next implementation stage adapts the upstream publishing workflows to build, scan, generate SBOMs and publish the same container images to private ECR, without rebuilding between scanning and publishing.
+The next implementation stage introduces scoped infrastructure permissions and implements EKS provisioning and destruction through GitHub Actions. See [EKS provisioning](eks-provisioning.md).

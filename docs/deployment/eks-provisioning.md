@@ -133,7 +133,7 @@ The template rendering and eksctl dry-run have succeeded with the intended confi
 
 ## Deployment and destruction
 
-Pending implementation: dedicated GitHub Actions infrastructure IAM role, restricted EKS API connectivity, provisioning and destruction workflows, Argo CD bootstrap, AWS Load Balancer Controller, application deployment and HTTPS validation. No EKS cluster has been provisioned in this implementation step.
+Pending implementation: infrastructure IAM permissions, restricted EKS API connectivity, provisioning and destruction workflows, Argo CD bootstrap, AWS Load Balancer Controller, application deployment and HTTPS validation. The dedicated infrastructure IAM role and its OIDC federation have been validated. No EKS cluster has been provisioned.
 
 ## GitHub Actions Configuration
 
@@ -186,13 +186,26 @@ The only authorized deployment policy must be the `main` branch.
 
 Infrastructure deployment workflows use a dedicated GitHub environment named `infrastructure`.
 
-Unlike the ECR publishing role, the planned infrastructure deployment role will use an environment-specific OIDC trust condition.
+Unlike the ECR publishing role, the infrastructure deployment role uses an environment-specific OIDC trust condition. Both roles share the persistent GitHub OIDC provider and are managed by `terraform/bootstrap/identity`. See [AWS bootstrap](bootstrap.md) for the trust policy and Terraform procedure.
 
 Because an environment-specific OIDC subject does not identify the originating branch, the GitHub environment deployment branch policy provides an essential additional security control.
 
 The configuration script verifies that only the `main` branch is authorized. Unexpected branch or tag policies cause the script to terminate with an error rather than automatically deleting existing policies.
 
 Required reviewer approval is not currently configured.
+
+### Infrastructure federation validation
+
+The `AWS_INFRA_ROLE_ARN` repository variable is retrieved from the Terraform output `github_infra_deploy_role_arn`. It is not a static credential.
+
+The existing `validate-aws-oidc.yml` workflow uses a matrix to validate both IAM roles independently. The infrastructure job runs in the configured deployment environment; ECR authentication is performed only by the ECR job.
+
+```bash
+gh workflow run validate-aws-oidc.yml --repo "$GITHUB_REPOSITORY" --ref main
+gh run list --repo "$GITHUB_REPOSITORY" --workflow validate-aws-oidc.yml --limit 3
+```
+
+[Run 47359163200](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47359163200) confirmed successful STS federation for both roles and ECR authentication on 2026-12-04. The infrastructure role has no attached permissions policies yet. Negative authorization tests have not been performed.
 
 ### Repeatability
 

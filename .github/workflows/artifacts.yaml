@@ -2,109 +2,93 @@ name: Publish Artifacts
 
 on:
   workflow_call:
-    inputs:
-      version:
-        type: string
-        default: "-"
 
-permissions:
-  contents: write
-  id-token: write
+permissions: {}
 
 jobs:
   build:
-    name: Build Images
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            arch: amd64
-          - os: ubuntu-22.04-arm
-            arch: arm64
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.version }}
-      - name: "Setup Docker"
-        uses: ./.github/actions/setup-docker
-      - name: "Setup Env"
-        uses: ./.github/actions/setup-env
-      - name: "Get AWS credentials"
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: us-east-1
-          role-session-name: GithubActionsSession
-
-      - name: "Login to Amazon ECR Public"
-        id: login-ecr-public
-        uses: aws-actions/amazon-ecr-login@v2
-        with:
-          registry-type: public
-
-      - name: Build
-        env:
-          TAG_NAME: ${{ inputs.version }}
-          TARGET_ARCH: ${{ matrix.arch }}
-          AWS_ECR_REPOSITORY: ${{ secrets.AWS_ECR_REPOSITORY }}
-        run: |
-          export IMAGE_TAG=${TAG_NAME#v}
-          export GOPROXY="https://proxy.golang.org,direct"
-
-          # Build first to prevent partial container set push
-          yarn nx run-many -t container --projects=tag:service --tags ${AWS_ECR_REPOSITORY}/retail-store-sample-{projectName}:${IMAGE_TAG}-${TARGET_ARCH}
-          yarn nx container load-generator --tags ${AWS_ECR_REPOSITORY}/retail-store-sample-utils:load-gen.${IMAGE_TAG}-${TARGET_ARCH}
-
-          # Then push
-          yarn nx run-many -t container --push true --projects=tag:service --tags ${AWS_ECR_REPOSITORY}/retail-store-sample-{projectName}:${IMAGE_TAG}-${TARGET_ARCH}
-          yarn nx container load-generator --push true --tags ${AWS_ECR_REPOSITORY}/retail-store-sample-utils:load-gen.${IMAGE_TAG}-${TARGET_ARCH}
-
-  publish:
-    name: Publish
-    needs: build
+    name: Build and Publish Images
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.version }}
-      - name: "Setup Env"
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Setup Env
         uses: ./.github/actions/setup-env
-      - name: "Get AWS credentials"
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: us-east-1
-          role-session-name: GithubActionsSession
 
-      - name: "Login to Amazon ECR Public"
-        id: login-ecr-public
-        uses: aws-actions/amazon-ecr-login@v2
-        with:
-          registry-type: public
-
-      - name: Push manifests
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ inputs.version }}
-          AWS_ECR_REPOSITORY: ${{ secrets.AWS_ECR_REPOSITORY }}
+      - name: Select container projects
+        id: containers
         run: |
-          export IMAGE_TAG=${TAG_NAME#v}
+          set -euo pipefail
 
-          yarn nx run-many -t manifest --projects=tag:service --args="--repository=${AWS_ECR_REPOSITORY}/retail-store-sample-{projectName},--tag=${IMAGE_TAG}"
-          yarn nx manifest load-generator --args="--repository=${AWS_ECR_REPOSITORY}/retail-store-sample-utils,--tag=load-gen.${IMAGE_TAG}"
+          projects=$(yarn nx show projects \
+            --with-target=container \
+            --json)
 
-          yarn nx run-many -t helm --projects=tag:service --remote oci://${AWS_ECR_REPOSITORY} --push
+          project_list=$(echo "$projects" | jq -r 'join(",")')
 
-          bash scripts/compose-dist.sh
+          images=$(echo "$projects" | jq -r \
+            'map("retail-store-sample-" + . + ":" + env.GITHUB_SHA) | join(" ")')
 
-          gh release upload ${TAG_NAME} ./dist/docker-compose/docker-compose.yaml --clobber
+          echo "projects=$project_list" >> "$GITHUB_OUTPUT"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
 
-          bash scripts/kubernetes-dist.sh
+      - name: Build container images
+        env:
+          PROJECTS: ${{ steps.containers.outputs.projects }}
+        run: |
+          set -euo pipefail
 
-          gh release upload ${TAG_NAME} ./dist/kubernetes/kubernetes.yaml --clobber
+          yarn nx run-many \
+            -t container \
+            --projects="$PROJECTS" \
+            --platforms=linux/amd64 \
+            --load=true \
+            --push=false \
+            --tags="retail-store-sample-{projectName}:${GITHUB_SHA}" \
+            --skip-nx-cache
 
-          zip -j /tmp/sample-images.zip samples/images/*
+      - name: Container image security
+        uses: ./.github/actions/container-scan
+        with:
+          images: ${{ steps.containers.outputs.images }}
 
-          gh release upload ${TAG_NAME} /tmp/sample-images.zip --clobber
+      - name: Generate SBOMs
+        uses: ./.github/actions/sbom
+        with:
+          images: ${{ steps.containers.outputs.images }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: github-ecr-publish
+          role-duration-seconds: 900
+
+      - name: Authenticate to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Publish container images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          EXPECTED_REGISTRY: ${{ vars.AWS_ECR_REGISTRY }}
+          IMAGES: ${{ steps.containers.outputs.images }}
+        run: |
+          set -euo pipefail
+
+          [[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]]
+
+          for image in $IMAGES; do
+            echo "Publishing $REGISTRY/$image"
+            docker tag "$image" "$REGISTRY/$image"
+            docker push "$REGISTRY/$image"
+          done

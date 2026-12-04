@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+source "${PROJECT_ROOT}/.env"
+
+: "${AWS_REGION:?AWS_REGION is required}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+
+for command in aws terraform gh jq; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    echo "ERROR: Required command not found: ${command}" >&2
+    exit 1
+  fi
+done
+
+echo "=== Retrieving AWS configuration ==="
+
+AWS_ACCOUNT_ID=$(aws sts get-caller-identity \
+  --query Account \
+  --output text)
+
+AWS_ECR_ROLE_ARN=$(terraform \
+  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  output -raw github_ecr_publish_role_arn)
+
+AWS_ECR_REGISTRY=$(terraform \
+  -chdir="${PROJECT_ROOT}/terraform/bootstrap/registry" \
+  output -raw ecr_registry)
+
+: "${AWS_ACCOUNT_ID:?Unable to retrieve AWS account ID}"
+: "${AWS_ECR_ROLE_ARN:?Unable to retrieve IAM role ARN}"
+: "${AWS_ECR_REGISTRY:?Unable to retrieve ECR registry}"
+
+if [[ "$AWS_ECR_ROLE_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":role/* ]]; then
+  echo "ERROR: IAM role belongs to an unexpected AWS account" >&2
+  exit 1
+fi
+
+if [[ "$AWS_ECR_REGISTRY" != "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}."* ]]; then
+  echo "ERROR: ECR registry account or region mismatch" >&2
+  exit 1
+fi
+
+echo "=== Configuration ==="
+echo "GitHub repository: ${GITHUB_REPOSITORY}"
+echo "AWS account:       ${AWS_ACCOUNT_ID}"
+echo "AWS region:        ${AWS_REGION}"
+echo "IAM role ARN:      ${AWS_ECR_ROLE_ARN}"
+echo "ECR registry:      ${AWS_ECR_REGISTRY}"
+
+echo "=== Configuring GitHub Actions variables ==="
+
+for variable in \
+  AWS_ACCOUNT_ID \
+  AWS_REGION \
+  AWS_ECR_ROLE_ARN \
+  AWS_ECR_REGISTRY \
+  APP_DOMAIN \
+  ROUTE53_HOSTED_ZONE_ID \
+  ACM_CERTIFICATE_ARN \
+  EKS_CLUSTER_NAME \
+  EKS_KUBERNETES_VERSION \
+  EKS_AVAILABILITY_ZONE_1 \
+  EKS_AVAILABILITY_ZONE_2 \
+  EKS_VPC_CIDR \
+  EKS_NAT_GATEWAY \
+  EKS_NODEGROUP_NAME \
+  EKS_NODE_INSTANCE_TYPE \
+  EKS_NODE_DESIRED_CAPACITY \
+  EKS_NODE_MIN_SIZE \
+  EKS_NODE_MAX_SIZE \
+  EKS_NODE_VOLUME_SIZE \
+  EKS_NODE_VOLUME_TYPE \
+  EKS_NODE_AMI_FAMILY \
+  PROJECT_NAME \
+  ENVIRONMENT \
+  INFRA_DEPLOYMENT_ENVIRONMENT
+do
+  if [[ -z "${!variable:-}" ]]; then
+    echo "ERROR: ${variable} is required" >&2
+    exit 1
+  fi
+
+  echo "Configuring ${variable}"
+
+  gh variable set "$variable" \
+    --repo "$GITHUB_REPOSITORY" \
+    --body "${!variable}"
+done
+
+echo "=== GitHub Actions variables configured successfully ==="
+
+echo "=== Configuring GitHub deployment environment ==="
+
+ENVIRONMENT_API="repos/${GITHUB_REPOSITORY}/environments/${INFRA_DEPLOYMENT_ENVIRONMENT}"
+
+gh api \
+  --method PUT \
+  "$ENVIRONMENT_API" \
+  --input - >/dev/null <<'JSON'
+{
+  "deployment_branch_policy": {
+    "protected_branches": false,
+    "custom_branch_policies": true
+  }
+}
+JSON
+
+echo "=== Configuring deployment branch policy ==="
+
+BRANCH_POLICY_COUNT=$(gh api \
+  "${ENVIRONMENT_API}/deployment-branch-policies" \
+  --jq '[.branch_policies[] |
+    select(.name == "main" and .type == "branch")] |
+    length')
+
+if [[ "$BRANCH_POLICY_COUNT" == "0" ]]; then
+  gh api \
+    --method POST \
+    "${ENVIRONMENT_API}/deployment-branch-policies" \
+    -f name=main \
+    -f type=branch >/dev/null
+else
+  echo "Deployment branch policy for main already exists"
+fi
+
+echo "=== Verifying deployment branch policies ==="
+
+BRANCH_POLICIES=$(gh api \
+  "${ENVIRONMENT_API}/deployment-branch-policies" \
+  --paginate \
+  --jq '.branch_policies[] | {name, type}')
+
+if ! jq -es '
+  length == 1 and
+  .[0].name == "main" and
+  .[0].type == "branch"
+' <<< "$BRANCH_POLICIES" >/dev/null; then
+  echo "ERROR: Only the main branch must be authorized" >&2
+  exit 1
+fi
+
+echo "$BRANCH_POLICIES"
+
+echo "=== GitHub configuration completed successfully ==="

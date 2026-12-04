@@ -47,3 +47,18 @@ resource "aws_iam_role" "github_infra_deploy" {
     Name = "retail-store-github-infra-deploy"
   }
 }
+
+resource "aws_iam_role_policy" "github_infra_deploy" {
+  name = "eks-infrastructure-management"
+  role = aws_iam_role.github_infra_deploy.name
+
+  policy = templatefile(
+    "${path.module}/policies/eks-deploy.json.tftpl",
+    {
+      partition              = local.partition
+      account_id             = local.account_id
+      aws_region             = var.aws_region
+      eksctl_resource_prefix = local.eksctl_resource_prefix
+    }
+  )
+}

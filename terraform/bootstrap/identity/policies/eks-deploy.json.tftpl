@@ -1,0 +1,152 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RegionalInfrastructure",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:*",
+        "eks:*",
+        "autoscaling:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "${aws_region}"
+        }
+      }
+    },
+    {
+      "Sid": "CloudFormationStackManagement",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:DeleteStack",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:ListStackResources",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "arn:${partition}:cloudformation:${aws_region}:${account_id}:stack/${eksctl_resource_prefix}*/*"
+    },
+    {
+      "Sid": "CloudFormationDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListStacks",
+        "cloudformation:ValidateTemplate"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "${aws_region}"
+        }
+      }
+    },
+    {
+      "Sid": "EksOptimizedAmiDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters"
+      ],
+      "Resource": "arn:${partition}:ssm:${aws_region}::parameter/aws/service/*"
+    },
+    {
+      "Sid": "EksRoleManagement",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:GetRole",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole"
+      ],
+      "Resource": "arn:${partition}:iam::${account_id}:role/${eksctl_resource_prefix}*"
+    },
+    {
+      "Sid": "EksManagedPolicyAttachment",
+      "Effect": "Allow",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:${partition}:iam::${account_id}:role/${eksctl_resource_prefix}*",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": [
+            "arn:${partition}:iam::aws:policy/AmazonEKSClusterPolicy",
+            "arn:${partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy",
+            "arn:${partition}:iam::aws:policy/AmazonEKS_CNI_Policy",
+            "arn:${partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly",
+            "arn:${partition}:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
+            "arn:${partition}:iam::aws:policy/AmazonEKSVPCResourceController"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "EksPassRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:${partition}:iam::${account_id}:role/${eksctl_resource_prefix}*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "eks.amazonaws.com",
+            "ec2.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "EksIdentityDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetUser"
+      ],
+      "Resource": [
+        "arn:${partition}:iam::${account_id}:role/*",
+        "arn:${partition}:iam::${account_id}:user/*"
+      ]
+    },
+    {
+      "Sid": "EksOidcProviderManagement",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateOpenIDConnectProvider",
+        "iam:DeleteOpenIDConnectProvider",
+        "iam:GetOpenIDConnectProvider",
+        "iam:TagOpenIDConnectProvider"
+      ],
+      "Resource": "arn:${partition}:iam::${account_id}:oidc-provider/oidc.eks.${aws_region}.amazonaws.com/id/*"
+    },
+    {
+      "Sid": "OidcProviderDiscovery",
+      "Effect": "Allow",
+      "Action": "iam:ListOpenIDConnectProviders",
+      "Resource": "*"
+    },
+    {
+      "Sid": "EksServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": [
+            "eks.amazonaws.com",
+            "eks-nodegroup.amazonaws.com",
+            "autoscaling.amazonaws.com"
+          ]
+        }
+      }
+    }
+  ]
+}

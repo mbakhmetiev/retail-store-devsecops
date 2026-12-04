@@ -8,4 +8,9 @@ locals {
     aws_iam_openid_connect_provider.github.url,
     "https://"
   )
+
+  account_id = data.aws_caller_identity.current.account_id
+  partition  = data.aws_partition.current.partition
+
+  eksctl_resource_prefix = "eksctl-${var.eks_cluster_name}-"
 }

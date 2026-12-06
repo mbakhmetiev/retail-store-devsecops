@@ -8,7 +8,7 @@ A reusable cloud-native engineering project designed to provision, deploy, secur
 
 The project uses the AWS Retail Store Sample App as a reference microservices application and extends it with automated DevSecOps pipelines, Infrastructure as Code, GitOps delivery and end-to-end security scenarios.
 
-> **Project status:** Active development. Continuous integration, software supply chain security, persistent AWS bootstrap and private ECR image publishing have been implemented and validated. Automated disposable VPC and Amazon EKS provisioning and destruction have also been validated. Next milestone: Argo CD and GitOps application deployment.
+> **Project status:** Active development. Continuous integration, software supply chain security, persistent AWS bootstrap and private ECR image publishing have been implemented and validated. Automated disposable VPC and Amazon EKS provisioning and destruction have also been validated. Automated Argo CD platform bootstrap and initial runtime readiness have also been validated. Next milestones: validate destruction with Argo CD installed, then implement application ingress and GitOps application delivery.
 
 ## Objectives
 
@@ -48,6 +48,8 @@ flowchart TD
     LIFECYCLE --> EKSC[eksctl / CloudFormation]
     EKSC --> AWS[Disposable VPC and Networking]
     EKSC --> EKS
+    LIFECYCLE --> HELM[Helm Platform Bootstrap]
+    HELM --> ARGO
     AWS --> EKS
 
     USER[Application Users] --> ALB[Application Load Balancer]
@@ -166,7 +168,9 @@ See the [image publishing runbook](./docs/deployment/image-publishing.md) for ex
 
 ### Continuous Deployment
 
-Argo CD will reconcile the desired application state with the workloads running on Amazon EKS.
+Argo CD is automatically installed through Helm after EKS provisioning and Kubernetes infrastructure verification. The pinned chart version is `10.20.4`, with a minimal non-HA configuration stored in `deploy/argocd/values.yaml`. The API server is exposed through a ClusterIP Service only; no Argo CD ingress is configured.
+
+Argo CD will reconcile the desired application state with the workloads running on Amazon EKS. Application definitions, AppProject restrictions, synchronization, drift correction and rollback have not yet been implemented or validated.
 
 Application deployment will reuse existing Helm charts and introduce environment-specific configuration where required.
 
@@ -193,6 +197,7 @@ The project distinguishes between persistent foundational resources and disposab
 | Terraform remote state   | Amazon EKS cluster                 |
 | GitHub OIDC federation   | Kubernetes worker nodes            |
 | ECR repositories         | Application workloads              |
+|                          | Argo CD platform                   |
 | DNS hosted zone          | Application load balancer          |
 | TLS certificate          | Application DNS record             |
 |                          | Environment-specific data services |
@@ -211,6 +216,12 @@ The validated configuration uses Kubernetes 1.36, two availability zones, a sing
 Post-destruction checks found no active project-tagged EC2 instances, EBS volumes or VPCs. Both persistent Terraform roots reported no changes. These checks do not exclude untagged orphan resources; NAT gateways and Elastic IPs were not independently checked in the final cycle. Metrics Server readiness was not verified before teardown.
 
 See the [EKS provisioning runbook](./docs/deployment/eks-provisioning.md) for configuration, execution, IAM troubleshooting, validation and known limitations.
+
+### Validated Argo CD bootstrap
+
+The [first combined EKS and Argo CD deployment](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47640047294) succeeded on 6 December 2026 in 19m 12s. The Argo CD installation step took approximately 52 seconds. Helm reported release revision 1 as `deployed`; four long-running pods were Ready with zero restarts, the Redis initialization pod completed, all five Services were ClusterIP, and all three Argo CD CRDs were registered.
+
+The platform uses upstream RBAC and default resource settings. NetworkPolicy enforcement and sustained resource utilization have not been validated. Destruction with Argo CD installed remains pending. See the [Argo CD bootstrap runbook](./docs/deployment/argocd-bootstrap.md).
 
 Future application-level destruction must account for Kubernetes-managed AWS resources and their dependencies, including load balancers, storage and application DNS records.
 
@@ -242,7 +253,9 @@ Specific security scenarios and their validation procedures will be documented a
 ├── .github/
 │   ├── actions/          # Reusable composite actions
 │   └── workflows/        # CI/CD workflows
-├── deploy/               # Disposable EKS configuration
+├── deploy/               # Disposable infrastructure and platform configuration
+│   ├── eks/              # EKS cluster configuration
+│   └── argocd/           # Argo CD Helm values
 ├── docs/
 │   ├── adr/              # Architecture Decision Records
 │   ├── deployment/       # AWS bootstrap and delivery runbooks
@@ -322,7 +335,10 @@ Automated recovery from immutable tag conflicts and partial publication failures
 - [x] Validate three Ready worker nodes and infrastructure role Kubernetes administration.
 - [x] Validate recovery from partial provisioning failure.
 - [x] Validate full EKS destruction and persistent Terraform foundation preservation.
-- [ ] Deploy Argo CD — **next milestone**.
+- [x] Automate Argo CD bootstrap with a pinned Helm chart.
+- [x] Validate rendered manifests and initial Argo CD runtime readiness.
+- [ ] Validate destruction with Argo CD installed — **next milestone**.
+- [ ] Install and validate AWS Load Balancer Controller.
 - [ ] Implement GitOps application delivery.
 - [ ] Configure application ingress and HTTPS.
 - [ ] Validate application deployment.
@@ -358,6 +374,7 @@ Additional accepted decisions, including the separation of bootstrap identity an
 - [AWS bootstrap](./docs/deployment/bootstrap.md)
 - [Private ECR image publishing](./docs/deployment/image-publishing.md)
 - [Amazon EKS provisioning and destruction](./docs/deployment/eks-provisioning.md)
+- [Argo CD platform bootstrap](./docs/deployment/argocd-bootstrap.md)
 
 ### Software supply chain security guides
 

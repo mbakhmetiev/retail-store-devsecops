@@ -1,0 +1,38 @@
+# Argo CD deployment profile
+# Minimal, non-HA configuration for disposable EKS environments.
+
+crds:
+  install: true
+  keep: true
+
+controller:
+  replicas: 1
+
+repoServer:
+  replicas: 1
+
+server:
+  enabled: true
+  replicas: 1
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+
+redis:
+  enabled: true
+
+redis-ha:
+  enabled: false
+
+dex:
+  enabled: false
+
+applicationSet:
+  replicas: 0
+
+notifications:
+  enabled: false
+
+commitServer:
+  enabled: false

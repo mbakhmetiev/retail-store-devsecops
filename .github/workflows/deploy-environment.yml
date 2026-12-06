@@ -51,9 +51,10 @@ jobs:
 
       - name: Install infrastructure tools
         run: |
-          mise install github:eksctl-io/eksctl kubectl
+          mise install github:eksctl-io/eksctl kubectl helm
           eksctl version
           kubectl version --client
+          helm version --short
           aws --version
 
       - name: Configure AWS credentials
@@ -103,3 +104,26 @@ jobs:
 
           kubectl get nodes -o wide
           kubectl get pods -A
+
+      - name: Install Argo CD
+        run: |
+          helm repo add argo https://argoproj.github.io/argo-helm
+          helm repo update argo
+
+          helm upgrade --install argocd argo/argo-cd \
+            --version 10.20.4 \
+            --namespace argocd \
+            --create-namespace \
+            --values deploy/argocd/values.yaml \
+            --wait \
+            --wait-for-jobs \
+            --timeout 10m
+
+      - name: Verify Argo CD deployment
+        run: |
+          helm status argocd --namespace argocd
+
+          kubectl get deployments,statefulsets -n argocd
+          kubectl get pods -n argocd -o wide
+          kubectl get services -n argocd
+          kubectl get crds -o name | grep argoproj.io

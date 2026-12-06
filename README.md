@@ -253,9 +253,14 @@ Specific security scenarios and their validation procedures will be documented a
 ├── .github/
 │   ├── actions/          # Reusable composite actions
 │   └── workflows/        # CI/CD workflows
-├── deploy/               # Disposable infrastructure and platform configuration
-│   ├── eks/              # EKS cluster configuration
-│   └── argocd/           # Argo CD Helm values
+│
+├── deploy/
+│    ├── argocd/
+│    │   └── values.yaml
+│    ├── aws-load-balancer-controller/
+│    │   └── values.yaml
+│    └── eks/
+│        └── cluster.yaml.tpl
 ├── docs/
 │   ├── adr/              # Architecture Decision Records
 │   ├── deployment/       # AWS bootstrap and delivery runbooks
@@ -345,6 +350,22 @@ Automated recovery from immutable tag conflicts and partial publication failures
 - [ ] Extend the validated infrastructure lifecycle to application deployment and teardown.
 - [ ] Validate source-to-website promotion and GitOps rollback.
 
+### Platform provisioning
+
+- [x] Persistent AWS bootstrap infrastructure
+- [x] GitHub Actions OIDC federation
+- [x] Private ECR repositories and container image publishing
+- [x] Automated EKS provisioning and destruction
+- [x] Argo CD platform bootstrap
+- [x] AWS Load Balancer Controller integration
+- [x] Dedicated controller workload identity using IRSA
+- [x] Disposable platform lifecycle validation
+- [ ] Application deployment through Argo CD
+- [ ] Application Load Balancer provisioning and reconciliation
+- [ ] DNS and HTTPS integration
+- [ ] GitOps release promotion and rollback
+- [ ] End-to-end source-to-runtime lifecycle validation
+
 ### Security Validation
 
 - [ ] Integrate cloud security monitoring.
@@ -368,6 +389,7 @@ Additional accepted decisions, including the separation of bootstrap identity an
 - [Upstream Application Documentation](./docs/upstream/README.md)
 - [Application Features](./docs/features.md)
 - [Developer Guide](./DEVELOPER_GUIDE.md)
+- [AWS Load Balancer Controller](docs/deployment/aws-load-balancer-controller.md)
 
 ### Deployment runbooks
 

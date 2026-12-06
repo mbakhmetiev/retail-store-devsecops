@@ -55,10 +55,22 @@ resource "aws_iam_role_policy" "github_infra_deploy" {
   policy = templatefile(
     "${path.module}/policies/eks-deploy.json.tftpl",
     {
-      partition              = local.partition
-      account_id             = local.account_id
-      aws_region             = var.aws_region
-      eksctl_resource_prefix = local.eksctl_resource_prefix
+      partition                               = local.partition
+      account_id                              = local.account_id
+      aws_region                              = var.aws_region
+      eksctl_resource_prefix                  = local.eksctl_resource_prefix
+      aws_load_balancer_controller_policy_arn = aws_iam_policy.aws_load_balancer_controller.arn
     }
   )
+}
+
+resource "aws_iam_policy" "aws_load_balancer_controller" {
+  name        = "retail-store-aws-load-balancer-controller"
+  description = "AWS Load Balancer Controller v3.7.1 permissions"
+
+  policy = file("${path.module}/policies/aws-load-balancer-controller.json")
+
+  tags = {
+    Name = "retail-store-aws-load-balancer-controller"
+  }
 }

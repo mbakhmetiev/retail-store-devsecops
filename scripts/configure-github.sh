@@ -30,6 +30,10 @@ AWS_INFRA_ROLE_ARN=$(terraform \
   -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
   output -raw github_infra_deploy_role_arn)
 
+AWS_LBC_POLICY_ARN=$(terraform \
+  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  output -raw aws_load_balancer_controller_policy_arn)
+
 AWS_ECR_REGISTRY=$(terraform \
   -chdir="${PROJECT_ROOT}/terraform/bootstrap/registry" \
   output -raw ecr_registry)
@@ -38,6 +42,7 @@ AWS_ECR_REGISTRY=$(terraform \
 : "${AWS_ECR_ROLE_ARN:?Unable to retrieve IAM role ARN}"
 : "${AWS_ECR_REGISTRY:?Unable to retrieve ECR registry}"
 : "${AWS_INFRA_ROLE_ARN:?Unable to retrieve infrastructure IAM role ARN}"
+: "${AWS_LBC_POLICY_ARN:?Unable to retrieve Load Balancer Controller IAM policy ARN}"
 
 if [[ "$AWS_ECR_ROLE_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":role/* ]]; then
   echo "ERROR: IAM role belongs to an unexpected AWS account" >&2
@@ -54,6 +59,11 @@ if [[ "$AWS_INFRA_ROLE_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":role/* ]]; then
   exit 1
 fi
 
+if [[ "$AWS_LBC_POLICY_ARN" != arn:*:iam::"${AWS_ACCOUNT_ID}":policy/* ]]; then
+  echo "ERROR: Load Balancer Controller IAM policy belongs to an unexpected AWS account" >&2
+  exit 1
+fi
+
 echo "=== Configuration ==="
 echo "GitHub repository: ${GITHUB_REPOSITORY}"
 echo "AWS account:       ${AWS_ACCOUNT_ID}"
@@ -61,6 +71,7 @@ echo "AWS region:        ${AWS_REGION}"
 echo "IAM role ARN:      ${AWS_ECR_ROLE_ARN}"
 echo "ECR registry:      ${AWS_ECR_REGISTRY}"
 echo "Infra role ARN:    ${AWS_INFRA_ROLE_ARN}"
+echo "LBC policy ARN:    ${AWS_LBC_POLICY_ARN}"
 
 echo "=== Configuring GitHub Actions variables ==="
 
@@ -89,7 +100,8 @@ for variable in \
   PROJECT_NAME \
   ENVIRONMENT \
   INFRA_DEPLOYMENT_ENVIRONMENT \
-  AWS_INFRA_ROLE_ARN
+  AWS_INFRA_ROLE_ARN \
+  AWS_LBC_POLICY_ARN
 do
   if [[ -z "${!variable:-}" ]]; then
     echo "ERROR: ${variable} is required" >&2

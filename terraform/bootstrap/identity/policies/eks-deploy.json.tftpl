@@ -93,6 +93,20 @@
       }
     },
     {
+      "Sid": "LoadBalancerControllerPolicyAttachment",
+      "Effect": "Allow",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:${partition}:iam::${account_id}:role/${eksctl_resource_prefix}aws-load-balancer-controller",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": "${aws_load_balancer_controller_policy_arn}"
+        }
+      }
+    },
+    {
       "Sid": "EksPassRole",
       "Effect": "Allow",
       "Action": "iam:PassRole",

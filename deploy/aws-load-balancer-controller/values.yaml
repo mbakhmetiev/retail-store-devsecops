@@ -1,0 +1,15 @@
+# AWS Load Balancer Controller deployment profile
+# Minimal, non-HA configuration for disposable EKS environments.
+
+replicaCount: 1
+
+# ServiceAccount and IRSA identity are managed by eksctl.
+serviceAccount:
+  create: false
+  name: aws-load-balancer-controller
+
+# Register application pod IPs directly as load balancer targets.
+defaultTargetType: ip
+
+# Application exposure is managed through Ingress resources.
+enableServiceMutatorWebhook: false

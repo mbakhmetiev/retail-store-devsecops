@@ -10,6 +10,7 @@ jq = "latest"
 maven = "3.9"
 go = "1.25"
 tflint = "latest"
+yq = "4.54.3"
 
 [tools."github:kubernetes-sigs/kind"]
 version = "0.31"

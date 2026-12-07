@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Provision EKS infrastructure
+    name: Provision infrastructure and application
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
@@ -40,6 +40,10 @@ jobs:
       PROJECT_NAME: ${{ vars.PROJECT_NAME }}
       ENVIRONMENT: ${{ vars.ENVIRONMENT }}
       AWS_LBC_POLICY_ARN: ${{ vars.AWS_LBC_POLICY_ARN }}
+      APP_NAMESPACE: ${{ vars.APP_NAMESPACE }}
+      ARGOCD_NAMESPACE: ${{ vars.ARGOCD_NAMESPACE }}
+      ARGOCD_APP_NAME: ${{ vars.ARGOCD_APP_NAME }}
+      APP_SYNC_TIMEOUT: ${{ vars.APP_SYNC_TIMEOUT }}
 
     steps:
       - name: Checkout repository
@@ -52,11 +56,19 @@ jobs:
 
       - name: Install infrastructure tools
         run: |
-          mise install github:eksctl-io/eksctl kubectl helm
+          mise install github:eksctl-io/eksctl kubectl helm jq yq
+
           eksctl version
           kubectl version --client
           helm version --short
           aws --version
+          jq --version
+          yq --version
+          openssl version
+
+      - name: Validate application configuration
+        shell: bash
+        run: ./scripts/validate-app-config.sh
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.1
@@ -113,7 +125,7 @@ jobs:
 
           helm upgrade --install argocd argo/argo-cd \
             --version 10.20.4 \
-            --namespace argocd \
+            --namespace "$ARGOCD_NAMESPACE" \
             --create-namespace \
             --values deploy/argocd/values.yaml \
             --wait \
@@ -122,11 +134,11 @@ jobs:
 
       - name: Verify Argo CD deployment
         run: |
-          helm status argocd --namespace argocd
+          helm status argocd --namespace "$ARGOCD_NAMESPACE"
 
-          kubectl get deployments,statefulsets -n argocd
-          kubectl get pods -n argocd -o wide
-          kubectl get services -n argocd
+          kubectl get deployments,statefulsets -n "$ARGOCD_NAMESPACE"
+          kubectl get pods -n "$ARGOCD_NAMESPACE" -o wide
+          kubectl get services -n "$ARGOCD_NAMESPACE"
           kubectl get crds -o name | grep argoproj.io
 
       - name: Create AWS Load Balancer Controller identity
@@ -194,3 +206,121 @@ jobs:
           kubectl logs deployment/aws-load-balancer-controller \
             --namespace kube-system \
             --tail=100
+
+      - name: Bootstrap application credentials
+        shell: bash
+        run: ./scripts/bootstrap-app-secrets.sh
+
+      - name: Initialize Argo CD AppProject
+        shell: bash
+        run: |
+          kubectl apply -f gitops/retail-store/project.yaml
+
+      - name: Initialize Argo CD Application
+        shell: bash
+        run: |
+          kubectl apply -f gitops/retail-store/application.yaml
+
+          kubectl get application "$ARGOCD_APP_NAME" \
+            --namespace "$ARGOCD_NAMESPACE"
+
+      - name: Wait for application synchronization and health
+        shell: bash
+        run: |
+          echo "Waiting for Argo CD application: $ARGOCD_APP_NAME"
+          echo "Synchronization timeout: ${APP_SYNC_TIMEOUT}s"
+
+          deadline=$((SECONDS + APP_SYNC_TIMEOUT))
+
+          while (( SECONDS < deadline )); do
+            application=$(kubectl get application "$ARGOCD_APP_NAME" \
+              --namespace "$ARGOCD_NAMESPACE" \
+              --request-timeout=15s \
+              -o json)
+
+            sync_status=$(jq -r '.status.sync.status // "Unknown"' \
+              <<< "$application")
+
+            health_status=$(jq -r '.status.health.status // "Unknown"' \
+              <<< "$application")
+
+            operation_phase=$(jq -r '.status.operationState.phase // "Pending"' \
+              <<< "$application")
+
+            revision=$(jq -r '.status.sync.revision // empty' \
+              <<< "$application")
+
+            echo "Sync: $sync_status | Health: $health_status | Operation: $operation_phase | Elapsed: $((APP_SYNC_TIMEOUT - deadline + SECONDS))s"
+
+            if [[ "$sync_status" == "Synced" &&
+                  "$health_status" == "Healthy" &&
+                  "$operation_phase" == "Succeeded" &&
+                  -n "$revision" ]]; then
+
+              echo "Application synchronized and healthy"
+              echo "Git revision: $revision"
+              exit 0
+            fi
+
+            sleep 15
+          done
+
+          echo "::error::Application did not become synchronized and healthy within ${APP_SYNC_TIMEOUT}s"
+          exit 1
+
+      - name: Collect deployment failure diagnostics
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          if ! kubectl config current-context >/dev/null 2>&1; then
+            echo "Kubernetes context unavailable; skipping diagnostics"
+            exit 0
+          fi
+
+          echo "=== Argo CD application status ==="
+
+          kubectl get application "$ARGOCD_APP_NAME" \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --request-timeout=15s \
+            -o json | jq '{
+              sync: .status.sync,
+              health: .status.health,
+              conditions: .status.conditions,
+              operation: {
+                phase: .status.operationState.phase,
+                message: .status.operationState.message
+              },
+              resources: .status.resources
+            }' || true
+
+          echo "=== Application workloads ==="
+
+          kubectl get deployments,statefulsets,pods,services \
+            --namespace "$APP_NAMESPACE" \
+            --request-timeout=15s \
+            -o wide || true
+
+          echo "=== Application namespace events ==="
+
+          kubectl get events \
+            --namespace "$APP_NAMESPACE" \
+            --request-timeout=15s \
+            --sort-by=.metadata.creationTimestamp || true
+
+          echo "=== Argo CD application controller logs ==="
+
+          kubectl logs \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --request-timeout=15s \
+            -l app.kubernetes.io/name=argocd-application-controller \
+            --all-containers=true \
+            --tail=100 || true
+
+          echo "=== Argo CD repository server logs ==="
+
+          kubectl logs \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --request-timeout=15s \
+            -l app.kubernetes.io/name=argocd-repo-server \
+            --all-containers=true \
+            --tail=100 || true

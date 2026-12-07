@@ -1,0 +1,74 @@
+
+# Environment-specific configuration for the disposable EKS lab.
+#
+# Helm values precedence:
+#   1. values.yaml
+#   2. values-stateful.yaml
+#   3. values-lab.yaml
+#
+# Application images are promoted using immutable Git commit SHA tags.
+# Database credentials are provisioned during environment bootstrap.
+
+cart:
+  image:
+    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-cart
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+    pullPolicy: IfNotPresent
+
+catalog:
+  image:
+    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-catalog
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+    pullPolicy: IfNotPresent
+
+  app:
+    persistence:
+      secret:
+        create: false
+        name: catalog-db
+
+    search:
+      enabled: false
+
+  mysql:
+    rootPassword:
+      existingSecret: catalog-db-root
+      secretKey: MYSQL_ROOT_PASSWORD
+
+    persistentVolume:
+      enabled: false
+
+checkout:
+  image:
+    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-checkout
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+    pullPolicy: IfNotPresent
+
+orders:
+  image:
+    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-orders
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+    pullPolicy: IfNotPresent
+
+  app:
+    persistence:
+      secret:
+        create: false
+        name: orders-db
+
+  postgresql:
+    persistentVolume:
+      enabled: false
+
+  rabbitmq:
+    persistentVolume:
+      enabled: false
+
+ui:
+  image:
+    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-ui
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+    pullPolicy: IfNotPresent
+
+  ingress:
+    enabled: false

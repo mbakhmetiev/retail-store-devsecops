@@ -30,7 +30,14 @@ spec:
           imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
           env:
             - name: MYSQL_ROOT_PASSWORD
+              {{- if .Values.mysql.rootPassword.existingSecret }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mysql.rootPassword.existingSecret | quote }}
+                  key: {{ .Values.mysql.rootPassword.secretKey | quote }}
+              {{- else }}
               value: my-secret-pw
+              {{- end }}
             - name: MYSQL_DATABASE
               value: {{ .Values.app.persistence.database }}
             - name: MYSQL_USER

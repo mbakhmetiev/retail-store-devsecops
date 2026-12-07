@@ -16,6 +16,7 @@ dist
 ort-build
 
 Chart.lock
+!/src/app/chart/Chart.lock
 **/charts/*.tgz
 
 .nx/cache

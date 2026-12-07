@@ -95,6 +95,10 @@ app:
 mysql:
   create: false
 
+  rootPassword:
+    existingSecret: ""
+    secretKey: MYSQL_ROOT_PASSWORD
+
   image:
     repository: public.ecr.aws/docker/library/mysql
     pullPolicy: IfNotPresent

@@ -4,10 +4,20 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# shellcheck source=/dev/null
 source "${PROJECT_ROOT}/.env"
 
 : "${AWS_REGION:?AWS_REGION is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+: "${APP_NAMESPACE:?APP_NAMESPACE is required}"
+: "${ARGOCD_NAMESPACE:?ARGOCD_NAMESPACE is required}"
+: "${ARGOCD_APP_NAME:?ARGOCD_APP_NAME is required}"
+: "${APP_SYNC_TIMEOUT:?APP_SYNC_TIMEOUT is required}"
+
+if [[ ! "$APP_SYNC_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: APP_SYNC_TIMEOUT must be a positive integer" >&2
+  exit 1
+fi
 
 for command in aws terraform gh jq; do
   if ! command -v "$command" >/dev/null 2>&1; then
@@ -101,7 +111,11 @@ for variable in \
   ENVIRONMENT \
   INFRA_DEPLOYMENT_ENVIRONMENT \
   AWS_INFRA_ROLE_ARN \
-  AWS_LBC_POLICY_ARN
+  AWS_LBC_POLICY_ARN \
+  APP_NAMESPACE \
+  ARGOCD_NAMESPACE \
+  ARGOCD_APP_NAME \
+  APP_SYNC_TIMEOUT
 do
   if [[ -z "${!variable:-}" ]]; then
     echo "ERROR: ${variable} is required" >&2

@@ -105,4 +105,3 @@ ensure_secret orders-db \
   RETAIL_ORDERS_PERSISTENCE_PASSWORD
 
 echo "Application credential bootstrap completed successfully"
-

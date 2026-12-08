@@ -13,6 +13,9 @@ source "${PROJECT_ROOT}/.env"
 : "${ARGOCD_NAMESPACE:?ARGOCD_NAMESPACE is required}"
 : "${ARGOCD_APP_NAME:?ARGOCD_APP_NAME is required}"
 : "${APP_SYNC_TIMEOUT:?APP_SYNC_TIMEOUT is required}"
+: "${TF_VAR_ecr_repository_prefix:?ECR repository prefix is required}"
+
+AWS_ECR_REPOSITORY_PREFIX="$TF_VAR_ecr_repository_prefix"
 
 if [[ ! "$APP_SYNC_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
   echo "ERROR: APP_SYNC_TIMEOUT must be a positive integer" >&2
@@ -82,6 +85,7 @@ echo "IAM role ARN:      ${AWS_ECR_ROLE_ARN}"
 echo "ECR registry:      ${AWS_ECR_REGISTRY}"
 echo "Infra role ARN:    ${AWS_INFRA_ROLE_ARN}"
 echo "LBC policy ARN:    ${AWS_LBC_POLICY_ARN}"
+echo "ECR repo prefix:   ${AWS_ECR_REPOSITORY_PREFIX}"
 
 echo "=== Configuring GitHub Actions variables ==="
 
@@ -115,8 +119,8 @@ for variable in \
   APP_NAMESPACE \
   ARGOCD_NAMESPACE \
   ARGOCD_APP_NAME \
-  APP_SYNC_TIMEOUT
-do
+  AWS_ECR_REPOSITORY_PREFIX \
+  APP_SYNC_TIMEOUT; do
   if [[ -z "${!variable:-}" ]]; then
     echo "ERROR: ${variable} is required" >&2
     exit 1
@@ -176,7 +180,7 @@ if ! jq -es '
   length == 1 and
   .[0].name == "main" and
   .[0].type == "branch"
-' <<< "$BRANCH_POLICIES" >/dev/null; then
+' <<<"$BRANCH_POLICIES" >/dev/null; then
   echo "ERROR: Only the main branch must be authorized" >&2
   exit 1
 fi

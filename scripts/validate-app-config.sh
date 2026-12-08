@@ -5,7 +5,7 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 PROJECT_FILE="${PROJECT_ROOT}/gitops/retail-store/project.yaml"
-APPLICATION_FILE="${PROJECT_ROOT}/gitops/retail-store/application.yaml"
+APPLICATION_FILE="${1:?Usage: validate-app-config.sh <rendered-application.yaml>}"
 
 : "${APP_NAMESPACE:?APP_NAMESPACE is required}"
 : "${ARGOCD_NAMESPACE:?ARGOCD_NAMESPACE is required}"
@@ -31,8 +31,8 @@ check_equal() {
 
 command -v yq >/dev/null 2>&1 || fail "yq is required"
 
-[[ "$APP_SYNC_TIMEOUT" =~ ^[1-9][0-9]*$ ]] \
-  || fail "APP_SYNC_TIMEOUT must be a positive integer"
+[[ "$APP_SYNC_TIMEOUT" =~ ^[1-9][0-9]*$ ]] ||
+  fail "APP_SYNC_TIMEOUT must be a positive integer"
 
 echo "PASS: Application synchronization timeout"
 
@@ -105,10 +105,20 @@ fi
 
 echo "PASS: AppProject source repository authorization"
 
-[[ -x "${PROJECT_ROOT}/scripts/bootstrap-app-secrets.sh" ]] \
-  || fail "Application credential bootstrap script is not executable"
+if grep -qF "\${" "$APPLICATION_FILE"; then
+  fail "Application manifest contains unresolved variable placeholders"
+fi
+
+echo "PASS: No unresolved application variables"
+
+check_equal \
+  "Application Helm parameter count" \
+  "7" \
+  "$(yq '.spec.source.helm.parameters | length' "$APPLICATION_FILE")"
+
+[[ -x "${PROJECT_ROOT}/scripts/bootstrap-app-secrets.sh" ]] ||
+  fail "Application credential bootstrap script is not executable"
 
 echo "PASS: Application credential bootstrap script"
 
 echo "=== Application configuration validated successfully ==="
-

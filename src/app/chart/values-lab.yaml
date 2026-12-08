@@ -1,4 +1,3 @@
-
 # Environment-specific configuration for the disposable EKS lab.
 #
 # Helm values precedence:
@@ -11,13 +10,13 @@
 
 cart:
   image:
-    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-cart
+    repository: ""
     tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
 catalog:
   image:
-    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-catalog
+    repository: ""
     tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
@@ -40,13 +39,13 @@ catalog:
 
 checkout:
   image:
-    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-checkout
+    repository: ""
     tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
 orders:
   image:
-    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-orders
+    repository: ""
     tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
@@ -66,9 +65,25 @@ orders:
 
 ui:
   image:
-    repository: 925517157861.dkr.ecr.us-east-1.amazonaws.com/retail-store-sample-ui
+    repository: ""
     tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
   ingress:
-    enabled: false
+    enabled: true
+    className: alb
+
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/ip-address-type: ipv4
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/ssl-redirect: "443"
+      alb.ingress.kubernetes.io/inbound-cidrs: "0.0.0.0/0"
+      alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+      alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+      alb.ingress.kubernetes.io/healthcheck-port: traffic-port
+      alb.ingress.kubernetes.io/success-codes: "200"
+
+    hosts: []
+    tls: []

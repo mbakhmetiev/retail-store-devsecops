@@ -60,6 +60,8 @@ resource "aws_iam_role_policy" "github_infra_deploy" {
       aws_region                              = var.aws_region
       eksctl_resource_prefix                  = local.eksctl_resource_prefix
       aws_load_balancer_controller_policy_arn = aws_iam_policy.aws_load_balancer_controller.arn
+      app_domain                              = lower(trimsuffix(var.app_domain, "."))
+      route53_hosted_zone_id                  = var.route53_hosted_zone_id
     }
   )
 }

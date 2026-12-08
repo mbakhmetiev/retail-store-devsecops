@@ -576,8 +576,11 @@ jobs:
           echo "HTTP status: $HTTP_STATUS"
           echo "Redirect destination: $REDIRECT_URL"
 
-          if [[ "$HTTP_STATUS" != "301" ||
-                "$REDIRECT_URL" != "$HTTPS_URL" ]]; then
+          HTTPS_URL_EXPLICIT_PORT="https://${APP_DOMAIN%.}:443/"
+
+          if [[ "$HTTP_STATUS" != "301" ]] ||
+             [[ "$REDIRECT_URL" != "$HTTPS_URL" &&
+                "$REDIRECT_URL" != "$HTTPS_URL_EXPLICIT_PORT" ]]; then
             echo "::error::Unexpected HTTP redirect behavior"
             exit 1
           fi

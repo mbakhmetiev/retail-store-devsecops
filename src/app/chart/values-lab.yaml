@@ -1,23 +1,20 @@
-# Environment-specific configuration for the disposable EKS lab.
-#
 # Helm values precedence:
-#   1. values.yaml
-#   2. values-stateful.yaml
-#   3. values-lab.yaml
+# 1. values.yaml          - upstream defaults
+# 2. values-stateful.yaml - application topology
+# 3. values-lab.yaml      - lab environment configuration
+# 4. values-release.yaml  - application image versions
 #
-# Application images are promoted using immutable Git commit SHA tags.
-# Database credentials are provisioned during environment bootstrap.
+# Application image versions are managed exclusively
+# in values-release.yaml.
 
 cart:
   image:
     repository: ""
-    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
 catalog:
   image:
     repository: ""
-    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
   app:
@@ -40,13 +37,11 @@ catalog:
 checkout:
   image:
     repository: ""
-    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
 orders:
   image:
     repository: ""
-    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
   app:
@@ -66,7 +61,6 @@ orders:
 ui:
   image:
     repository: ""
-    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
   ingress:

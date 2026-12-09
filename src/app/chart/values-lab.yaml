@@ -66,7 +66,7 @@ orders:
 ui:
   image:
     repository: ""
-    tag: "108e4348a9bc6a1590261de92f15df715b36d5a5"
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
     pullPolicy: IfNotPresent
 
   ingress:

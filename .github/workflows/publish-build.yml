@@ -2,8 +2,31 @@ name: Publish Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "!src/app/chart/**"
+      - "nx.json"
+      - "package.json"
+      - "yarn.lock"
+      - ".yarn/**"
+      - ".yarnrc.yml"
+      - "go.work"
+      - "go.work.sum"
+      - ".mise.toml"
+      - ".github/actions/setup-env/**"
+      - ".github/actions/container-scan/**"
+      - ".github/actions/sbom/**"
+      - ".github/workflows/artifacts.yaml"
+      - ".github/workflows/publish-build.yml"
 
 permissions: {}
+
+concurrency:
+  group: application-delivery
+  cancel-in-progress: false
 
 jobs:
   artifacts:
@@ -12,3 +35,50 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/artifacts.yaml
+
+  promote:
+    name: Promote Application Release
+    needs: artifacts
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out source revision
+        uses: actions/checkout@v4
+
+      - name: Install yq
+        uses: jdx/mise-action@v3
+        with:
+          install_args: yq
+
+      - name: Update application release
+        run: |
+          set -euo pipefail
+
+          RELEASE_FILE="src/app/chart/values-release.yaml"
+
+          git fetch origin main
+
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "ERROR: Main has advanced since this build started."
+            echo "Release promotion aborted."
+            exit 1
+          fi
+
+          yq -i '.[].image.tag = strenv(GITHUB_SHA)' "$RELEASE_FILE"
+
+          git diff -- "$RELEASE_FILE"
+
+          if git diff --quiet -- "$RELEASE_FILE"; then
+            echo "Release configuration is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add "$RELEASE_FILE"
+          git commit -m "chore(release): promote ${GITHUB_SHA:0:12}"
+          git push origin HEAD:main

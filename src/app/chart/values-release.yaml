@@ -1,0 +1,26 @@
+# Desired application release versions.
+#
+# Image versions use immutable Git commit SHA tags.
+# This file will be maintained by the application delivery pipeline.
+#
+# Environment-specific configuration belongs in values-lab.yaml.
+
+cart:
+  image:
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+
+catalog:
+  image:
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+
+checkout:
+  image:
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+
+orders:
+  image:
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"
+
+ui:
+  image:
+    tag: "65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe"

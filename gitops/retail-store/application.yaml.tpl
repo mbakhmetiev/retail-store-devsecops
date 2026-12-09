@@ -17,6 +17,7 @@ spec:
       valueFiles:
         - values-stateful.yaml
         - values-lab.yaml
+        - values-release.yaml
 
       parameters:
         - name: cart.image.repository

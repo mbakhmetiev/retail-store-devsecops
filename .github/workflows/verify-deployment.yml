@@ -1,0 +1,168 @@
+name: Verify Deployment
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: disposable-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify application deployment
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      APP_NAMESPACE: ${{ vars.APP_NAMESPACE }}
+      ARGOCD_NAMESPACE: ${{ vars.ARGOCD_NAMESPACE }}
+      ARGOCD_APP_NAME: ${{ vars.ARGOCD_APP_NAME }}
+      AWS_ECR_REGISTRY: ${{ vars.AWS_ECR_REGISTRY }}
+      AWS_ECR_REPOSITORY_PREFIX: ${{ vars.AWS_ECR_REPOSITORY_PREFIX }}
+      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup mise
+        uses: jdx/mise-action@v3
+        with:
+          install: false
+
+      - name: Install verification tools
+        run: mise install kubectl jq yq
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: github-eks-verify
+          role-duration-seconds: 900
+
+      - name: Configure Kubernetes access
+        run: |
+          aws eks update-kubeconfig \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION"
+
+          kubectl get nodes
+
+      - name: Verify Argo CD application
+        shell: bash
+        run: |
+          application=$(kubectl get application "$ARGOCD_APP_NAME" \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --request-timeout=15s \
+            -o json)
+
+          jq '{
+            sync: .status.sync,
+            health: .status.health,
+            operation: .status.operationState.phase
+          }' <<< "$application"
+
+          jq -e --arg revision "$GITHUB_SHA" '
+            .status.sync.status == "Synced" and
+            .status.health.status == "Healthy" and
+            .status.sync.revision == $revision
+          ' <<< "$application"
+
+      - name: Verify application deployments
+        shell: bash
+        run: |
+          release=src/app/chart/values-release.yaml
+
+          for service in cart catalog checkout orders ui; do
+            tag=$(yq -r ".${service}.image.tag" "$release")
+
+            if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Invalid release tag for $service"
+              exit 1
+            fi
+
+            expected="${AWS_ECR_REGISTRY}/${AWS_ECR_REPOSITORY_PREFIX}-${service}:${tag}"
+
+            echo "=== $service ==="
+            echo "Expected image: $expected"
+
+            kubectl rollout status "deployment/$service" \
+              --namespace "$APP_NAMESPACE" \
+              --timeout=120s
+
+            deployment=$(kubectl get deployment "$service" \
+              --namespace "$APP_NAMESPACE" \
+              -o json)
+
+            jq -e --arg image "$expected" '
+              any(.spec.template.spec.containers[]; .image == $image)
+            ' <<< "$deployment"
+
+            selector=$(jq -r '
+              .spec.selector.matchLabels
+              | to_entries
+              | map("\(.key)=\(.value)")
+              | join(",")
+            ' <<< "$deployment")
+
+            test -n "$selector"
+
+            pods=$(kubectl get pods \
+              --namespace "$APP_NAMESPACE" \
+              --selector "$selector" \
+              -o json)
+
+            jq -r '
+              .items[]
+              | select(.metadata.deletionTimestamp == null)
+              | .metadata.name as $pod
+              | .status.containerStatuses[]?
+              | [$pod, .image, .imageID, .ready]
+              | @tsv
+            ' <<< "$pods"
+
+            replicas=$(jq '.spec.replicas // 1' <<< "$deployment")
+
+            jq -e \
+              --arg image "$expected" \
+              --argjson replicas "$replicas" '
+              [.items[]
+                | select(.metadata.deletionTimestamp == null)
+              ] as $pods
+              | ($replicas > 0)
+                and (($pods | length) == $replicas)
+                and all($pods[];
+                  .status.phase == "Running"
+                  and any(.status.containerStatuses[]?;
+                    .image == $image
+                    and .ready == true
+                    and (.imageID | length) > 0
+                  )
+                )
+            ' <<< "$pods"
+          done
+
+      - name: Verify public application
+        shell: bash
+        run: |
+          status=$(curl --silent --show-error \
+            --connect-timeout 5 \
+            --max-time 30 \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            "https://${APP_DOMAIN}/")
+
+          echo "HTTP status: $status"
+          test "$status" = "200"

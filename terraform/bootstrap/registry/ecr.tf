@@ -3,7 +3,8 @@ resource "aws_ecr_repository" "images" {
 
   name                 = "${var.ecr_repository_prefix}-${each.key}"
   image_tag_mutability = "IMMUTABLE"
-  force_delete         = false
+  # Allow complete teardown of disposable lab repositories.
+  force_delete = true
 
   encryption_configuration {
     encryption_type = "AES256"

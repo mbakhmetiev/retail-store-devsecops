@@ -7,16 +7,16 @@
 
 cart:
   image:
-    tag: "65436a5053f21cb353a670eace33134d8cdf3095"
+    tag: "b835cf034a1af03453e5e6762a509e8b46ba61a9"
 catalog:
   image:
-    tag: "65436a5053f21cb353a670eace33134d8cdf3095"
+    tag: "b835cf034a1af03453e5e6762a509e8b46ba61a9"
 checkout:
   image:
-    tag: "65436a5053f21cb353a670eace33134d8cdf3095"
+    tag: "b835cf034a1af03453e5e6762a509e8b46ba61a9"
 orders:
   image:
-    tag: "65436a5053f21cb353a670eace33134d8cdf3095"
+    tag: "b835cf034a1af03453e5e6762a509e8b46ba61a9"
 ui:
   image:
-    tag: "65436a5053f21cb353a670eace33134d8cdf3095"
+    tag: "b835cf034a1af03453e5e6762a509e8b46ba61a9"

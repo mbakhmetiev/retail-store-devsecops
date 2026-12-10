@@ -2,6 +2,17 @@ name: Verify Deployment
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      revision:
+        description: Git revision to verify
+        required: true
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "src/app/chart/values-release.yaml"
 
 permissions: {}
 
@@ -30,10 +41,13 @@ jobs:
       AWS_ECR_REGISTRY: ${{ vars.AWS_ECR_REGISTRY }}
       AWS_ECR_REPOSITORY_PREFIX: ${{ vars.AWS_ECR_REPOSITORY_PREFIX }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      TARGET_REVISION: ${{ inputs.revision || github.sha }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_REVISION }}
 
       - name: Setup mise
         uses: jdx/mise-action@v3
@@ -52,7 +66,36 @@ jobs:
           role-session-name: github-eks-verify
           role-duration-seconds: 900
 
+      - name: Check disposable cluster
+        id: cluster
+        shell: bash
+        run: |
+          if result=$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION" \
+            --query 'cluster.status' \
+            --output text 2>&1); then
+
+            if [[ "$result" != "ACTIVE" ]]; then
+              echo "::error::Unexpected cluster state: $result"
+              exit 1
+            fi
+
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "EKS cluster is active."
+
+          elif [[ "$result" == *ResourceNotFoundException* ]]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "EKS cluster does not exist. Skipping verification."
+
+          else
+            echo "::error::Unable to determine EKS cluster state"
+            echo "$result"
+            exit 1
+          fi
+
       - name: Configure Kubernetes access
+        if: steps.cluster.outputs.exists == 'true'
         run: |
           aws eks update-kubeconfig \
             --name "$EKS_CLUSTER_NAME" \
@@ -60,27 +103,41 @@ jobs:
 
           kubectl get nodes
 
-      - name: Verify Argo CD application
+      - name: Wait for Argo CD application
+        if: steps.cluster.outputs.exists == 'true'
         shell: bash
         run: |
-          application=$(kubectl get application "$ARGOCD_APP_NAME" \
-            --namespace "$ARGOCD_NAMESPACE" \
-            --request-timeout=15s \
-            -o json)
+          deadline=$((SECONDS + 300))
 
-          jq '{
-            sync: .status.sync,
-            health: .status.health,
-            operation: .status.operationState.phase
-          }' <<< "$application"
+          while (( SECONDS < deadline )); do
+            application=$(kubectl get application "$ARGOCD_APP_NAME" \
+              --namespace "$ARGOCD_NAMESPACE" \
+              --request-timeout=15s \
+              -o json)
 
-          jq -e --arg revision "$GITHUB_SHA" '
-            .status.sync.status == "Synced" and
-            .status.health.status == "Healthy" and
-            .status.sync.revision == $revision
-          ' <<< "$application"
+            jq -c '{
+              sync: .status.sync.status,
+              health: .status.health.status,
+              revision: .status.sync.revision
+            }' <<< "$application"
+
+            if jq -e --arg revision "$TARGET_REVISION" '
+              .status.sync.status == "Synced" and
+              .status.health.status == "Healthy" and
+              .status.sync.revision == $revision
+            ' <<< "$application" > /dev/null; then
+              echo "Application synchronized and healthy."
+              exit 0
+            fi
+
+            sleep 15
+          done
+
+          echo "::error::Argo CD reconciliation timed out"
+          exit 1
 
       - name: Verify application deployments
+        if: steps.cluster.outputs.exists == 'true'
         shell: bash
         run: |
           release=src/app/chart/values-release.yaml
@@ -98,11 +155,26 @@ jobs:
             echo "=== $service ==="
             echo "Expected image: $expected"
 
-            kubectl rollout status "deployment/$service" \
+            deployment_name=$(kubectl get deployments \
+              --namespace "$APP_NAMESPACE" \
+              -o json | jq -er --arg image "$expected" '
+                [.items[]
+                  | select(any(.spec.template.spec.containers[];
+                      .image == $image))
+                  | .metadata.name
+                ]
+                | if length == 1 then .[0]
+                  else error("Expected exactly one matching deployment")
+                  end
+              ')
+
+            echo "Deployment: $deployment_name"
+
+            kubectl rollout status "deployment/$deployment_name" \
               --namespace "$APP_NAMESPACE" \
               --timeout=120s
 
-            deployment=$(kubectl get deployment "$service" \
+            deployment=$(kubectl get deployment "$deployment_name" \
               --namespace "$APP_NAMESPACE" \
               -o json)
 
@@ -155,6 +227,7 @@ jobs:
           done
 
       - name: Verify public application
+        if: steps.cluster.outputs.exists == 'true'
         shell: bash
         run: |
           status=$(curl --silent --show-error \

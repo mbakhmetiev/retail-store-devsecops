@@ -78,24 +78,126 @@ yarn nx container ui --configuration publish --tags 1234567890.dkr.ecr.us-west-2
 
 Note: For ECR you must have created the repositories for the images you are trying to publish.
 
-## Docker compose
+## Local development and testing
 
-Each component has its own Docker Compose file along side its source code. For example `src/ui/docker-compose.yml`. These are set up to build the image locally before running the compose file.
+The project retains Docker Compose and Kubernetes-based development
+and testing mechanisms from the upstream application.
 
-You can run a single component with its dependencies like so:
+### Docker Compose
 
+Each application component provides its own Docker Compose
+configuration alongside its source code.
+
+To run the UI independently:
+
+```bash
+yarn nx compose:up ui
 ```
-yarn nx compose:up catalog
+
+To stop it:
+
+```bash
+yarn nx compose:down ui
 ```
 
-If you want to run all the application components from your local repository you can run this command:
+### Full application environment
 
-```
-yarn nx compose-app:up
+From the repository root, initialize a temporary local database
+password:
+
+```bash
+export DB_PASSWORD="$(openssl rand -hex 24)"
 ```
 
-Then this to tear it down:
+Start the application:
 
+```bash
+yarn compose:up
 ```
-yarn nx compose-app:down
+
+Stop the application:
+
+```bash
+yarn compose:down
+unset DB_PASSWORD
 ```
+
+Keep the password available for the lifetime of the local Compose
+environment. Do not commit generated credentials to the repository.
+
+### Distributed tracing
+
+The full application can also be started with OpenTelemetry and Jaeger:
+
+```bash
+docker compose \
+  -f src/app/docker-compose.yml \
+  -f src/app/compose.override.yaml \
+  -f src/app/docker-compose.tracing.yml \
+  up --build --detach --wait
+```
+
+Set DB_PASSWORD before starting this environment.
+
+To stop it:
+
+```bash
+docker compose \
+  -f src/app/docker-compose.yml \
+  -f src/app/compose.override.yaml \
+  -f src/app/docker-compose.tracing.yml \
+  down
+```
+
+### Local Kubernetes testing
+
+The project retains kind and Helmfile for local Kubernetes testing.
+
+The application releases are defined in:
+
+- src/app/helmfile.yaml
+
+The Helmfile supports environment-specific image tags and UI
+NodePort configuration.
+
+Render the E2E configuration without deploying resources:
+
+```bash
+IMAGE_TAG=e2e NODE_PORT=30000 \
+  helmfile -f src/app/helmfile.yaml template --skip-tests
+```
+
+Rendering may include Kubernetes Secret resources. Do not publish
+unfiltered manifest output.
+
+The complete Kubernetes E2E procedure, including image building,
+loading images into kind and running functional tests, is defined
+in the [E2E workflow](.github/workflows/e2e-test.yml).
+
+### End-to-end testing
+
+The manually triggered E2E workflow retains four testing configurations:
+
+- Standalone UI with Docker Compose.
+- Full application with distributed tracing.
+- Full application with search enabled.
+- Kubernetes deployment using kind and Helmfile.
+
+Existing Cypress tests, tracing assertions and load generation
+capabilities are retained.
+
+### AWS deployment
+
+Local development tooling is independent of the AWS environment
+lifecycle.
+
+AWS application delivery uses GitHub Actions, private Amazon ECR,
+Amazon EKS, the umbrella Helm chart and Argo CD.
+
+### Retired tooling
+
+Tilt, the obsolete slim Helmfile configuration and the associated
+legacy password generation mechanism have been removed.
+
+Docker Compose, Helmfile, kind, Nx, application Helm charts and
+existing E2E testing mechanisms remain supported.

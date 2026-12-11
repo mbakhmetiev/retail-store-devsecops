@@ -5,7 +5,6 @@ releases:
     wait: true
     values:
       - templates/components.yaml.gotmpl
-      - templates/catalog.yaml.gotmpl
       - app:
           persistence:
             provider: mysql
@@ -18,7 +17,6 @@ releases:
     wait: true
     values:
       - templates/components.yaml.gotmpl
-      - templates/carts.yaml.gotmpl
       - app:
           persistence:
             provider: dynamodb
@@ -31,7 +29,6 @@ releases:
     wait: true
     values:
       - templates/components.yaml.gotmpl
-      - templates/orders.yaml.gotmpl
       - app:
           persistence:
             provider: postgres
@@ -48,7 +45,6 @@ releases:
     wait: true
     values:
       - templates/components.yaml.gotmpl
-      - templates/checkout.yaml.gotmpl
       - app:
           persistence:
             provider: redis
@@ -64,7 +60,6 @@ releases:
     timeout: 600
     values:
       - templates/components.yaml.gotmpl
-      - templates/ui.yaml.gotmpl
       - templates/ingress.yaml.gotmpl
       - app:
           endpoints:

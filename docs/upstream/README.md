@@ -134,12 +134,12 @@ kubectl delete -f https://github.com/aws-containers/retail-store-sample-app/rele
 
 The following options are available to deploy the application using Terraform:
 
-| Name                                                 | Description                                                                                                     |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [Amazon EKS](../../terraform/eks/default/)           | Deploys the application to Amazon EKS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [Amazon EKS (Minimal)](../../terraform/eks/minimal/) | Deploys the application to Amazon EKS using in-cluster dependencies instead of RDS, DynamoDB etc.               |
-| [Amazon ECS](../../terraform/ecs/default/)           | Deploys the application to Amazon ECS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [AWS App Runner](../../terraform/apprunner/)         | Deploys the application to AWS App Runner using other AWS services for dependencies, such as RDS, DynamoDB etc. |
+| Name                                                                                                                | Description                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [Amazon EKS](https://github.com/aws-containers/retail-store-sample-app/tree/v1.6.3/terraform/eks/default)           | Deploys the application to Amazon EKS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
+| [Amazon EKS (Minimal)](https://github.com/aws-containers/retail-store-sample-app/tree/v1.6.3/terraform/eks/minimal) | Deploys the application to Amazon EKS using in-cluster dependencies instead of RDS, DynamoDB etc.               |
+| [Amazon ECS](https://github.com/aws-containers/retail-store-sample-app/tree/v1.6.3/terraform/ecs/default)           | Deploys the application to Amazon ECS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
+| [AWS App Runner](https://github.com/aws-containers/retail-store-sample-app/tree/v1.6.3/terraform/apprunner)         | Deploys the application to AWS App Runner using other AWS services for dependencies, such as RDS, DynamoDB etc. |
 
 ## Security
 

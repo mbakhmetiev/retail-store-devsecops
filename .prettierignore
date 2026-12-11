@@ -3,7 +3,6 @@ src/**/chart/**/*.yaml
 src/**/chart/**/*.yml
 dist
 ATTRIBUTION.md
-terraform/eks/**/*.yaml
 src/**/target
 go.mod
 go.sum

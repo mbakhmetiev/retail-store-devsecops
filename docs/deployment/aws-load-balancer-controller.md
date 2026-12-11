@@ -39,7 +39,7 @@ flowchart TD
     ALB -.-> PODS[Application pods]
 ```
 
-Dashed relationships represent application exposure functionality that will be implemented and validated during the application deployment milestone.
+Application exposure is managed by the deployment workflow through the AWS Load Balancer Controller and Route 53.
 
 ## Persistent and disposable resources
 
@@ -386,7 +386,7 @@ At the platform bootstrap stage, no application Ingress or application load bala
 
 The existing eksctl destruction procedure removes the EKS cluster, its associated CloudFormation stacks, the controller IAM role and the cluster-specific OIDC provider.
 
-### Future application teardown requirements
+### Application teardown requirements
 
 Once application exposure is implemented, application-managed AWS resources must be removed before destroying the EKS cluster.
 
@@ -398,7 +398,7 @@ The intended destruction sequence is:
 4. Destroy the EKS environment.
 5. Verify infrastructure and IAM cleanup.
 
-This sequence has not yet been implemented or validated with application load balancers.
+Application teardown is implemented in the destruction workflow. End-to-end validation of the current modular lifecycle remains pending.
 
 ## Post-destruction verification
 

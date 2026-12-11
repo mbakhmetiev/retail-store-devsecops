@@ -1,39 +1,38 @@
-# Retail Store Sample App - End-to-End Tests
+# End-to-End Tests
 
-This component provides a suite of end-to-end tests that exercise a broad set of functionality of the application as a whole. They are designed to be cross-cutting and treat the application as a black box rather than a set of distinct components.
+Cypress functional tests for an existing Retail Store application endpoint.
 
-The tests are executed using `cypress`, and will run inside a headless Electron browser.
+## Docker
 
-## Running
+Run from the repository root with the AWS environment deployed:
 
-There are two ways to run the tests.
-
-### Docker
-
-This is the easiest way to run the tests:
-
-```
-./scripts/run-docker.sh 'http://endpoint:8080'
+```bash
+source .env
+bash scripts/e2e.sh "https://${APP_DOMAIN}"
 ```
 
-Where the parameter should be adjusted to point at the endpoint of the UI service. Use the `-h` flag to display complete documentation for the script.
+Alternatively, from `src/e2e`:
 
-To run against Docker Compose running locally:
-
-```
-./scripts/run-docker.sh --network docker-compose_default 'http://ui:8080'
+```bash
+bash scripts/run-docker.sh https://your-application.example.com
 ```
 
-### Yarn
+Use `bash scripts/run-docker.sh -h` for available options.
 
-The tests can be run locally using NPM. To do so the following components must be installed:
+## Yarn
 
-- NodeJS >= 20 & Yarn
+From `src/e2e`:
 
+```bash
+yarn install
+CYPRESS_BASE_URL="https://your-application.example.com" yarn cypress run
 ```
-yarn
 
-CYPRESS_BASE_URL='http://endpoint:8080' yarn cypress run
-```
+## Observability tests
 
-Where the `ENDPOINT` environment variable should be adjusted to point at the endpoint of the UI service.
+The retained `scripts/assert-traces.sh` script checks distributed traces
+against a configurable Jaeger API.
+
+It is reserved for future observability integration.
+
+AWS endpoint-based E2E validation remains pending.

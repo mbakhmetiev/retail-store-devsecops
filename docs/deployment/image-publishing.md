@@ -2,13 +2,13 @@
 
 ## Purpose and scope
 
-Publish security-assessed application images to private Amazon ECR for subsequent deployment to disposable EKS infrastructure. Publishing is manually triggered from `main`: the lab operator chooses which revisions to publish, avoiding unnecessary builds and registry growth on documentation-only commits. This is continuous delivery capability, not automatic deployment.
+Publish security-assessed application images to private Amazon ECR for subsequent deployment to disposable EKS infrastructure. Publishing is triggered automatically by relevant changes merged into `main` and can also be dispatched manually. Successful publication promotes the application release in Git for Argo CD reconciliation.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Manual dispatch on main] --> B[publish-build.yml]
+    A[Relevant merge or manual dispatch on main] --> B[publish-build.yml]
     B --> C[artifacts.yaml]
     C --> D[Nx / Docker Buildx: linux/amd64]
     D --> E[Local Docker image store]
@@ -153,6 +153,6 @@ The first successful manual publication was GitHub Actions run [47297758385](htt
 
 The cart platform and attestation descriptors were inspected independently. Other platform manifests, attestation authenticity, actual Kubernetes pulls, rerun recovery and negative OIDC tests remain unverified. Node.js 20 action deprecation warnings were non-blocking. Successful scans do not imply vulnerability-free images.
 
-## Next milestone
+## Application delivery
 
-Keep ECR and identity resources persistent and provision disposable infrastructure with Terraform: VPC, EKS, Argo CD and application deployment. Image publishing remains manual; application deployment and teardown are separate operations.
+ECR and identity resources remain persistent. GitHub Actions and eksctl manage the disposable AWS environment. Argo CD reconciles promoted application releases when EKS is deployed.

@@ -212,3 +212,21 @@ verification were not performed during this cleanup.
 
 Docker Compose password handling remains a separate security
 hardening opportunity.
+
+### Implementation update — AWS-only deployment
+
+Amazon EKS is the sole supported application deployment target.
+
+The previous decision to retain local application deployment is
+superseded. Docker Compose, kind, standalone Helmfile and their
+dedicated E2E orchestration have been removed.
+
+Application builds, Nx targets, Testcontainers integration tests,
+container packaging, Helm charts, Cypress tests, load generation
+and application telemetry instrumentation remain available.
+
+Local validation completed successfully for all five application
+builds, retained test and lint targets, Helm rendering and lifecycle
+workflow syntax.
+
+Full AWS lifecycle validation remains pending.

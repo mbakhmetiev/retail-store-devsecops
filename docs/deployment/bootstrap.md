@@ -27,7 +27,7 @@ flowchart TD
 | GitHub OIDC provider and both IAM roles | Persistent                          | `terraform/bootstrap/identity` |
 | Private ECR repositories                | Persistent, independently removable | `terraform/bootstrap/registry` |
 | GitHub Actions repository variables     | Persistent configuration            | `scripts/configure-github.sh`  |
-| VPC, EKS, application and load balancer | Disposable; provisioning pending    | eksctl / GitHub Actions        |
+| VPC, EKS, application and load balancer | Disposable                          | eksctl / GitHub Actions        |
 
 Keeping identity and registry state separate allows registry maintenance without recreating the federation configuration. Both modules use the same repository naming inputs; identity constructs repository ARNs without reading registry remote state. Keep those inputs consistent.
 
@@ -46,7 +46,7 @@ terraform version
 gh auth status
 ```
 
-The local AWS identity provisions the foundation. GitHub Actions uses separate restricted identities for ECR publishing and disposable infrastructure management. Infrastructure federation is validated; provisioning permissions are pending.
+The local AWS identity provisions the foundation. GitHub Actions uses separate restricted identities for ECR publishing and disposable infrastructure management. Infrastructure federation is validated and provisioning permissions are managed by Terraform.
 
 ## 3. Environment configuration
 
@@ -200,7 +200,7 @@ The permission policy grants `ecr:GetAuthorizationToken` on `*` (this operation 
 
 This is a dedicated publishing policy, not a general ECR administration or deployment policy. It does not grant repository deletion or full image pull permissions.
 
-The infrastructure role currently has no attached managed or inline permissions policies. Its trust relationship was validated independently before granting eksctl permissions.
+The infrastructure role has Terraform-managed permissions for the disposable AWS lifecycle. Its trust relationship was validated independently before provisioning permissions were introduced.
 
 ### Registry resources
 
@@ -345,4 +345,4 @@ Remaining validation and hardening:
 - Review main branch protection, privileged workflow triggers and full-SHA action pinning before relying on automated publishing in a higher-trust environment. Neither exact subject is a workflow-specific authorization boundary. Negative environment authorization tests remain pending.
 - Security scans currently include report-only checks; successful CI execution does not imply absence of vulnerabilities or secrets.
 
-The next implementation stage introduces scoped infrastructure permissions and implements EKS provisioning and destruction through GitHub Actions. See [EKS provisioning](eks-provisioning.md).
+Disposable infrastructure provisioning and destruction are implemented through GitHub Actions. See [EKS provisioning](eks-provisioning.md).

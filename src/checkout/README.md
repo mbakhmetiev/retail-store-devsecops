@@ -33,7 +33,7 @@ Several "utility" endpoints are provided with useful functionality for various s
 
 ## Running
 
-There are two main options for running the service:
+For individual service development:
 
 ### Local
 
@@ -48,19 +48,3 @@ yarn start
 ```
 
 The API endpoint will be available at `http://localhost:8080`.
-
-### Docker
-
-A `docker-compose.yml` file is included to run the service in Docker:
-
-```
-docker compose up
-```
-
-The API endpoint will be available at `http://localhost:8080`.
-
-To clean up:
-
-```
-docker compose down
-```

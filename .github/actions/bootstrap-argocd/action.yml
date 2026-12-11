@@ -1,0 +1,30 @@
+name: Bootstrap Argo CD
+description: Install and verify Argo CD
+
+runs:
+  using: composite
+  steps:
+    - name: Install Argo CD
+      shell: bash -e {0}
+      run: |
+        helm repo add argo https://argoproj.github.io/argo-helm
+        helm repo update argo
+
+        helm upgrade --install argocd argo/argo-cd \
+          --version 10.20.4 \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --create-namespace \
+          --values deploy/argocd/values.yaml \
+          --wait \
+          --wait-for-jobs \
+          --timeout 10m
+
+    - name: Verify Argo CD deployment
+      shell: bash -e {0}
+      run: |
+        helm status argocd --namespace "$ARGOCD_NAMESPACE"
+
+        kubectl get deployments,statefulsets -n "$ARGOCD_NAMESPACE"
+        kubectl get pods -n "$ARGOCD_NAMESPACE" -o wide
+        kubectl get services -n "$ARGOCD_NAMESPACE"
+        kubectl get crds -o name | grep argoproj.io

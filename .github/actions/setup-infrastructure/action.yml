@@ -1,0 +1,23 @@
+name: Setup Infrastructure
+description: Initialize mise and install selected infrastructure tools
+
+inputs:
+  tools:
+    description: Space-separated list of mise tools
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Setup mise
+      uses: jdx/mise-action@v3
+      with:
+        install: false
+
+    - name: Install infrastructure tools
+      shell: bash
+      env:
+        MISE_TOOLS: ${{ inputs.tools }}
+      run: |
+        read -r -a tools <<< "$MISE_TOOLS"
+        mise install "${tools[@]}"

@@ -1,0 +1,53 @@
+name: Discover Environment
+description: Validate configuration, discover EKS and configure Kubernetes access
+
+outputs:
+  exists:
+    description: Whether the EKS cluster exists
+    value: ${{ steps.cluster.outputs.exists }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate configuration
+      shell: bash
+      run: |
+        : "${AWS_REGION:?AWS_REGION is required}"
+        : "${EKS_CLUSTER_NAME:?EKS_CLUSTER_NAME is required}"
+        : "${APP_NAMESPACE:?APP_NAMESPACE is required}"
+        : "${ARGOCD_NAMESPACE:?ARGOCD_NAMESPACE is required}"
+        : "${ARGOCD_APP_NAME:?ARGOCD_APP_NAME is required}"
+        : "${APP_DOMAIN:?APP_DOMAIN is required}"
+        : "${ROUTE53_HOSTED_ZONE_ID:?Hosted zone ID is required}"
+        : "${PROJECT_NAME:?PROJECT_NAME is required}"
+
+        echo "Destruction configuration validated"
+
+    - name: Discover EKS cluster
+      id: cluster
+      shell: bash
+      run: |
+        CLUSTERS=$(aws eks list-clusters \
+          --region "$AWS_REGION" \
+          --output json)
+
+        if jq -e --arg name "$EKS_CLUSTER_NAME" \
+          '.clusters | index($name) != null' \
+          <<< "$CLUSTERS" >/dev/null; then
+
+          echo "EKS cluster exists: $EKS_CLUSTER_NAME"
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "EKS cluster does not exist: $EKS_CLUSTER_NAME"
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Configure Kubernetes access
+      if: steps.cluster.outputs.exists == 'true'
+      shell: bash
+      run: |
+        aws eks update-kubeconfig \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION"
+
+        kubectl get namespaces --request-timeout=30s

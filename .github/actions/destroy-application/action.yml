@@ -1,0 +1,209 @@
+name: Destroy Application
+description: Delete the GitOps application and verify associated AWS resource cleanup
+
+outputs:
+  vpc-id:
+    description: Disposable environment VPC ID
+    value: ${{ steps.application-resources.outputs.vpc-id }}
+  load-balancer-arns:
+    description: Discovered load balancer ARNs
+    value: ${{ steps.application-resources.outputs.load-balancer-arns }}
+  target-group-arns:
+    description: Discovered target group ARNs
+    value: ${{ steps.application-resources.outputs.target-group-arns }}
+
+runs:
+  using: composite
+  steps:
+    - name: Discover application AWS resources
+      id: application-resources
+      shell: bash
+      run: |
+        VPC_ID=$(aws eks describe-cluster \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION" \
+          --query 'cluster.resourcesVpcConfig.vpcId' \
+          --output text)
+
+        if [[ "$VPC_ID" != vpc-* ]]; then
+          echo "::error::Unable to retrieve EKS VPC ID"
+          exit 1
+        fi
+
+        echo "Disposable environment VPC: $VPC_ID"
+
+        LOAD_BALANCERS=$(aws elbv2 describe-load-balancers \
+          --region "$AWS_REGION" \
+          --output json |
+          jq -c --arg vpc "$VPC_ID" '
+            [.LoadBalancers[] |
+              select(.VpcId == $vpc)]
+          ')
+
+        TARGET_GROUPS=$(aws elbv2 describe-target-groups \
+          --region "$AWS_REGION" \
+          --output json |
+          jq -c --arg vpc "$VPC_ID" '
+            [.TargetGroups[] |
+              select(.VpcId == $vpc)]
+          ')
+
+        echo "=== Discovered load balancers ==="
+
+        jq '.[] | {
+          LoadBalancerArn,
+          DNSName,
+          VpcId,
+          Scheme,
+          Type,
+          State
+        }' <<< "$LOAD_BALANCERS"
+
+        echo "=== Discovered target groups ==="
+
+        jq '.[] | {
+          TargetGroupArn,
+          VpcId,
+          TargetType,
+          LoadBalancerArns
+        }' <<< "$TARGET_GROUPS"
+
+        LOAD_BALANCER_ARNS=$(jq -c \
+          '[.[].LoadBalancerArn]' \
+          <<< "$LOAD_BALANCERS")
+
+        TARGET_GROUP_ARNS=$(jq -c \
+          '[.[].TargetGroupArn]' \
+          <<< "$TARGET_GROUPS")
+
+        {
+          echo "vpc-id=$VPC_ID"
+          echo "load-balancer-arns=$LOAD_BALANCER_ARNS"
+          echo "target-group-arns=$TARGET_GROUP_ARNS"
+        } >> "$GITHUB_OUTPUT"
+
+        echo "AWS resource discovery completed"
+
+    - name: Delete Argo CD Application
+      shell: bash
+      run: |
+        CRDS=$(kubectl get crds \
+          --request-timeout=30s \
+          -o json)
+
+        if ! jq -e '
+          any(.items[];
+            .metadata.name == "applications.argoproj.io")
+        ' <<< "$CRDS" >/dev/null; then
+          echo "Argo CD Application CRD does not exist"
+          exit 0
+        fi
+
+        APPLICATION=$(kubectl get applications.argoproj.io \
+          "$ARGOCD_APP_NAME" \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --ignore-not-found \
+          --request-timeout=30s \
+          -o json)
+
+        if [[ -z "$APPLICATION" ]]; then
+          echo "Argo CD Application does not exist"
+          exit 0
+        fi
+
+        echo "Verifying Application deletion finalizer"
+
+        if ! jq -e '
+          (.metadata.finalizers // []) |
+          index("resources-finalizer.argocd.argoproj.io") != null
+        ' <<< "$APPLICATION" >/dev/null; then
+          echo "::error::Application cascading deletion finalizer is missing"
+          exit 1
+        fi
+
+        echo "Deleting Argo CD Application: $ARGOCD_APP_NAME"
+
+        kubectl delete applications.argoproj.io \
+          "$ARGOCD_APP_NAME" \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --ignore-not-found \
+          --wait=true \
+          --timeout=600s
+
+        echo "Argo CD Application deletion completed"
+
+    - name: Verify application Ingress removal
+      shell: bash
+      run: |
+        INGRESS=$(kubectl get ingress ui \
+          --namespace "$APP_NAMESPACE" \
+          --ignore-not-found \
+          --request-timeout=30s \
+          -o json)
+
+        if [[ -n "$INGRESS" ]]; then
+          echo "::error::Application Ingress still exists"
+          echo "$INGRESS" | jq '{
+            name: .metadata.name,
+            finalizers: .metadata.finalizers,
+            deletionTimestamp: .metadata.deletionTimestamp,
+            status: .status
+          }'
+          exit 1
+        fi
+
+        echo "Application Ingress removal verified"
+
+    - name: Verify application AWS resource cleanup
+      shell: bash
+      env:
+        VPC_ID: ${{ steps.application-resources.outputs.vpc-id }}
+      run: |
+        : "${VPC_ID:?Disposable environment VPC ID is required}"
+
+        echo "Verifying AWS resource cleanup in VPC: $VPC_ID"
+
+        deadline=$((SECONDS + 300))
+
+        while (( SECONDS < deadline )); do
+          LOAD_BALANCERS=$(aws elbv2 describe-load-balancers \
+            --region "$AWS_REGION" \
+            --output json |
+            jq -c --arg vpc "$VPC_ID" '
+              [.LoadBalancers[] |
+                select(.VpcId == $vpc)]
+            ')
+
+          TARGET_GROUPS=$(aws elbv2 describe-target-groups \
+            --region "$AWS_REGION" \
+            --output json |
+            jq -c --arg vpc "$VPC_ID" '
+              [.TargetGroups[] |
+                select(.VpcId == $vpc)]
+            ')
+
+          LB_COUNT=$(jq 'length' <<< "$LOAD_BALANCERS")
+          TG_COUNT=$(jq 'length' <<< "$TARGET_GROUPS")
+
+          echo "Remaining load balancers: $LB_COUNT"
+          echo "Remaining target groups: $TG_COUNT"
+
+          if [[ "$LB_COUNT" == "0" &&
+                "$TG_COUNT" == "0" ]]; then
+            echo "Application AWS resource cleanup verified"
+            exit 0
+          fi
+
+          echo "Waiting for AWS Load Balancer Controller cleanup"
+          sleep 15
+        done
+
+        echo "::error::Application AWS resources remain in VPC $VPC_ID"
+
+        echo "=== Remaining load balancers ==="
+        jq . <<< "$LOAD_BALANCERS"
+
+        echo "=== Remaining target groups ==="
+        jq . <<< "$TARGET_GROUPS"
+
+        exit 1

@@ -1,0 +1,47 @@
+name: Provision EKS
+description: Render, validate, provision and verify EKS infrastructure
+
+runs:
+  using: composite
+  steps:
+    - name: Render EKS configuration
+      shell: bash
+      run: |
+        template=deploy/eks/cluster.yaml.tpl
+
+        for variable in $(envsubst --variables "$(cat "$template")" | sort -u); do
+          if [[ -z "${!variable:-}" ]]; then
+            echo "::error::Missing configuration variable: $variable"
+            exit 1
+          fi
+        done
+
+        envsubst < "$template" > "$RUNNER_TEMP/cluster.yaml"
+        cat "$RUNNER_TEMP/cluster.yaml"
+
+    - name: Validate EKS configuration
+      shell: bash -e {0}
+      run: |
+        eksctl create cluster \
+          -f "$RUNNER_TEMP/cluster.yaml" \
+          --dry-run
+
+    - name: Create EKS cluster
+      shell: bash -e {0}
+      run: |
+        eksctl create cluster \
+          -f "$RUNNER_TEMP/cluster.yaml"
+
+    - name: Verify EKS infrastructure
+      shell: bash -e {0}
+      run: |
+        aws eks describe-cluster \
+          --name "$EKS_CLUSTER_NAME" \
+          --query 'cluster.{Name:name,Status:status,Version:version}'
+
+        aws eks update-kubeconfig \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION"
+
+        kubectl get nodes -o wide
+        kubectl get pods -A

@@ -1,0 +1,61 @@
+name: Collect Deployment Diagnostics
+description: Collect Kubernetes and Argo CD deployment failure diagnostics
+
+runs:
+  using: composite
+  steps:
+    - name: Collect deployment failure diagnostics
+      shell: bash
+      run: |
+        if ! kubectl config current-context >/dev/null 2>&1; then
+          echo "Kubernetes context unavailable; skipping diagnostics"
+          exit 0
+        fi
+
+        echo "=== Argo CD application status ==="
+
+        kubectl get application "$ARGOCD_APP_NAME" \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --request-timeout=15s \
+          -o json | jq '{
+            sync: .status.sync,
+            health: .status.health,
+            conditions: .status.conditions,
+            operation: {
+              phase: .status.operationState.phase,
+              message: .status.operationState.message
+            },
+            resources: .status.resources
+          }' || true
+
+        echo "=== Application workloads ==="
+
+        kubectl get deployments,statefulsets,pods,services,ingresses \
+          --namespace "$APP_NAMESPACE" \
+          --request-timeout=15s \
+          -o wide || true
+
+        echo "=== Application namespace events ==="
+
+        kubectl get events \
+          --namespace "$APP_NAMESPACE" \
+          --request-timeout=15s \
+          --sort-by=.metadata.creationTimestamp || true
+
+        echo "=== Argo CD application controller logs ==="
+
+        kubectl logs \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --request-timeout=15s \
+          -l app.kubernetes.io/name=argocd-application-controller \
+          --all-containers=true \
+          --tail=100 || true
+
+        echo "=== Argo CD repository server logs ==="
+
+        kubectl logs \
+          --namespace "$ARGOCD_NAMESPACE" \
+          --request-timeout=15s \
+          -l app.kubernetes.io/name=argocd-repo-server \
+          --all-containers=true \
+          --tail=100 || true

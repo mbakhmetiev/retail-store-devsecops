@@ -1,0 +1,28 @@
+name: Validate Deployment Configuration
+description: Render and validate GitOps application configuration
+
+runs:
+  using: composite
+  steps:
+    - name: Render Argo CD Application
+      shell: bash
+      run: |
+        : "${AWS_ECR_REGISTRY:?AWS_ECR_REGISTRY is required}"
+        : "${AWS_ECR_REPOSITORY_PREFIX:?AWS_ECR_REPOSITORY_PREFIX is required}"
+        : "${APP_DOMAIN:?APP_DOMAIN is required}"
+        : "${ACM_CERTIFICATE_ARN:?ACM_CERTIFICATE_ARN is required}"
+        : "${ROUTE53_HOSTED_ZONE_ID:?Hosted zone ID is required}"
+
+        # shellcheck disable=SC2016
+        envsubst \
+          '${AWS_ECR_REGISTRY} ${AWS_ECR_REPOSITORY_PREFIX} ${APP_DOMAIN} ${ACM_CERTIFICATE_ARN}' \
+          < gitops/retail-store/application.yaml.tpl \
+          > "$RUNNER_TEMP/application.yaml"
+
+        cat "$RUNNER_TEMP/application.yaml"
+
+    - name: Validate application configuration
+      shell: bash
+      run: |
+        ./scripts/validate-app-config.sh \
+          "$RUNNER_TEMP/application.yaml"

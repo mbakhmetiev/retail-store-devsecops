@@ -41,7 +41,6 @@
         "command": "go run main.go"
       }
     },
-    "manifest": {},
     "helm": {},
     "update-samples": {
       "executor": "nx:run-commands",

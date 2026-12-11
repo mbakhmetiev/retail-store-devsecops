@@ -47,20 +47,6 @@
       }
     },
     "helm": {},
-    "compose:up": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "src/ui",
-        "command": "docker compose up --build --detach --wait"
-      }
-    },
-    "compose:down": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "src/ui",
-        "command": "docker compose down"
-      }
-    },
     "update-samples": {
       "executor": "nx:run-commands",
       "options": {

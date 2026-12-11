@@ -42,7 +42,7 @@ Several "utility" endpoints are provided with useful functionality for various s
 
 ## Running
 
-There are two main options for running the service:
+For individual service development:
 
 ### Local
 
@@ -64,24 +64,4 @@ Test access:
 
 ```
 curl localhost:8080/catalogue
-```
-
-### Docker
-
-A `docker-compose.yml` file is included to run the service in Docker, including a MySQL database:
-
-```
-DB_PASSWORD="testing" docker compose up
-```
-
-Test access:
-
-```
-curl localhost:8080/catalogue
-```
-
-To clean up:
-
-```
-docker compose down
 ```

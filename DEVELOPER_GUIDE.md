@@ -1,203 +1,149 @@
 # Developer Guide
 
-This document provides details regarding how to make changes to the repository.
+This guide covers application development, testing and packaging.
 
-## Getting started
+AWS infrastructure deployment and destruction are documented in
+[README.md](README.md).
 
-Clone the repository then run `yarn install` in the root.
+## Development environment
 
-## Structure
+Prerequisites:
 
-The repository structure is as follows:
+- Git, Bash and mise.
+- Docker Engine with Buildx.
+- GNU envsubst.
 
-TODO
+Install the repository-managed tools and dependencies:
 
-## Using mise
-
-Configuration files for [`mise`](https://mise.jdx.dev/) are provided. If you install it you can set up a development environment with all dependencies like so:
-
-```
+```bash
 mise install
+corepack enable
+yarn install --immutable
 ```
 
-The alternative is to install all the dependencies manually.
+The project uses Nx to orchestrate application engineering tasks
+across Java, Go and TypeScript services.
 
-## Using nx
+## Application builds
 
-The [nx](https://nx.dev/) build system is used to provide a consistent experience across the various projects in the mono repo.
-
-You can run `nx` using `yarn nx`. Common tasks include:
-
-- `yarn nx build`: Builds a component
-- `yarn nx test`: Runs unit tests
-- `yarn nx test:integration`: Runs integration tests
-- `yarn nx serve`: Runs a component so it can be accessed locally on port 8080
-- `yarn nx container`: Builds a container image
-
-You can run these for a single component:
-
-```
-yarn nx test ui
-```
-
-Or for a group, for example this would run unit tests for all application services:
-
-```
-yarn nx run-many -t test --projects=tag:service
-```
-
-The `service` tag is applied to all application components.
-
-## Building container images
-
-You can build container images for a single component:
-
-```
-yarn nx container ui
-```
-
-Or for all the components in parallel:
-
-```
-yarn nx run-many -t container --projects=tag:service
-```
-
-You can customize the image tags like so:
-
-```
-yarn nx run-many -t container --projects=tag:service --tags 1234567890.dkr.ecr.us-west-2.amazonaws.com/aws-containers/retail-store-sample-{projectName}:example
-```
-
-### Publishing images
-
-You can publish the images by using the `publish` configuration and specifying an appropriate tag. For example to publish to an Amazon ECR private repository it would look something like this:
-
-```
-yarn nx container ui --configuration publish --tags 1234567890.dkr.ecr.us-west-2.amazonaws.com/aws-containers/retail-store-sample-{projectName}:example
-```
-
-Note: For ECR you must have created the repositories for the images you are trying to publish.
-
-## Local development and testing
-
-The project retains Docker Compose and Kubernetes-based development
-and testing mechanisms from the upstream application.
-
-### Docker Compose
-
-Each application component provides its own Docker Compose
-configuration alongside its source code.
-
-To run the UI independently:
+List available projects:
 
 ```bash
-yarn nx compose:up ui
+yarn nx show projects
 ```
 
-To stop it:
+Build all application services:
 
 ```bash
-yarn nx compose:down ui
+yarn nx run-many -t build --projects=tag:service --parallel=1
 ```
 
-### Full application environment
-
-From the repository root, initialize a temporary local database
-password:
+Build an individual service:
 
 ```bash
-export DB_PASSWORD="$(openssl rand -hex 24)"
+yarn nx build catalog
 ```
 
-Start the application:
+## Application tests
+
+Run application tests, integration tests and linting:
 
 ```bash
-yarn compose:up
+yarn nx run-many \
+  -t lint,test:integration,test \
+  --projects=tag:service
 ```
 
-Stop the application:
+Run integration tests for an individual service:
 
 ```bash
-yarn compose:down
-unset DB_PASSWORD
+yarn nx run cart:test:integration
 ```
 
-Keep the password available for the lifetime of the local Compose
-environment. Do not commit generated credentials to the repository.
+Docker must be running for integration tests that use Testcontainers.
+These tests provision their own temporary dependencies.
 
-### Distributed tracing
+For fresh execution without cached results, append:
 
-The full application can also be started with OpenTelemetry and Jaeger:
+```text
+--skip-nx-cache --outputStyle=stream
+```
+
+## Container builds
+
+List container-enabled projects:
 
 ```bash
-docker compose \
-  -f src/app/docker-compose.yml \
-  -f src/app/compose.override.yaml \
-  -f src/app/docker-compose.tracing.yml \
-  up --build --detach --wait
+yarn nx show projects --with-target=container
 ```
 
-Set DB_PASSWORD before starting this environment.
-
-To stop it:
+Build an individual container image:
 
 ```bash
-docker compose \
-  -f src/app/docker-compose.yml \
-  -f src/app/compose.override.yaml \
-  -f src/app/docker-compose.tracing.yml \
-  down
+yarn nx run catalog:container \
+  --load=true \
+  --push=false \
+  --tags=retail-store-sample-catalog:dev
 ```
 
-### Local Kubernetes testing
+Official release images are built and published by GitHub Actions.
 
-The project retains kind and Helmfile for local Kubernetes testing.
+## Helm validation
 
-The application releases are defined in:
-
-- src/app/helmfile.yaml
-
-The Helmfile supports environment-specific image tags and UI
-NodePort configuration.
-
-Render the E2E configuration without deploying resources:
+Validate the application chart:
 
 ```bash
-IMAGE_TAG=e2e NODE_PORT=30000 \
-  helmfile -f src/app/helmfile.yaml template --skip-tests
+helm lint src/app/chart \
+  -f src/app/chart/values-stateful.yaml \
+  -f src/app/chart/values-lab.yaml \
+  -f src/app/chart/values-release.yaml
 ```
 
-Rendering may include Kubernetes Secret resources. Do not publish
-unfiltered manifest output.
+Render the application configuration without provisioning AWS resources:
 
-The complete Kubernetes E2E procedure, including image building,
-loading images into kind and running functional tests, is defined
-in the [E2E workflow](.github/workflows/e2e-test.yml).
+```bash
+helm template retail-store src/app/chart \
+  --namespace retail-store \
+  -f src/app/chart/values-stateful.yaml \
+  -f src/app/chart/values-lab.yaml \
+  -f src/app/chart/values-release.yaml
+```
 
-### End-to-end testing
+The deployment workflow supplies the environment-specific image
+repositories, application hostname and certificate ARN.
 
-The manually triggered E2E workflow retains four testing configurations:
+## End-to-end testing
 
-- Standalone UI with Docker Compose.
-- Full application with distributed tracing.
-- Full application with search enabled.
-- Kubernetes deployment using kind and Helmfile.
+The retained Cypress test suite can target an existing application
+endpoint.
 
-Existing Cypress tests, tracing assertions and load generation
-capabilities are retained.
+With the AWS environment deployed:
 
-### AWS deployment
+```bash
+source .env
+bash scripts/e2e.sh "https://${APP_DOMAIN}"
+```
 
-Local development tooling is independent of the AWS environment
-lifecycle.
+See [E2E tests](src/e2e/README.md) for additional options.
 
-AWS application delivery uses GitHub Actions, private Amazon ECR,
-Amazon EKS, the umbrella Helm chart and Argo CD.
+AWS endpoint-based E2E validation remains pending.
 
-### Retired tooling
+## Contribution workflow
 
-Tilt, the obsolete slim Helmfile configuration and the associated
-legacy password generation mechanism have been removed.
+1. Create a feature or fix branch from the latest main.
+2. Implement and validate the changes.
+3. Commit using conventional commit messages.
+4. Open a pull request.
+5. Review CI and security assessment results before merging.
 
-Docker Compose, Helmfile, kind, Nx, application Helm charts and
-existing E2E testing mechanisms remain supported.
+Lefthook manages local repository hooks.
+GitHub Actions performs application validation, security scanning,
+container packaging and release delivery.
+
+## Development principles
+
+- Reuse application engineering.
+- Build security engineering.
+- Keep AWS deployment logic centralized in GitHub Actions.
+- Preserve the separation between persistent and disposable resources.
+- Never commit credentials, environment secrets or Terraform state.

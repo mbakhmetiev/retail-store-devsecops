@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The disposable environment uses standard Amazon EKS with managed EC2 node groups. GitHub Actions orchestrates provisioning and destruction using eksctl and AWS CloudFormation. Argo CD will manage application deployment from Git using images published to private Amazon ECR; this application layer is not yet implemented.
+The disposable environment uses standard Amazon EKS with managed EC2 node groups. GitHub Actions orchestrates provisioning and destruction using eksctl and AWS CloudFormation. Argo CD manages application deployment from Git using images published to private Amazon ECR.
 
 Terraform remains responsible for the persistent bootstrap infrastructure. The existing ACM wildcard certificate and Route 53 hosted zone are reused and must survive environment destruction. No additional Terraform state is required for EKS.
 
@@ -393,7 +393,7 @@ terraform -chdir=terraform/bootstrap/registry plan
 
 Both plans should report no changes. Preserve the S3 state bucket, six ECR repositories and their images, GitHub OIDC provider and roles, existing ACM certificate and Route 53 hosted zone. Verify the certificate and hosted zone separately when relevant.
 
-When application ingress and persistent volumes are introduced, remove application resources and DNS aliases while their controllers are still operational, verify load balancer and storage cleanup, then destroy EKS. This extended teardown sequence is not implemented yet.
+The destruction workflow removes application DNS and workloads while their controllers are operational, checks load balancer cleanup, and then destroys EKS. End-to-end validation of the current modular lifecycle remains pending.
 
 ## Troubleshooting and lessons learned
 

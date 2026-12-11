@@ -1,0 +1,66 @@
+name: Deploy Application
+description: Bootstrap credentials, initialize GitOps resources and wait for application health
+
+runs:
+  using: composite
+  steps:
+    - name: Bootstrap application credentials
+      shell: bash
+      run: ./scripts/bootstrap-app-secrets.sh
+
+    - name: Initialize Argo CD AppProject
+      shell: bash
+      run: |
+        kubectl apply -f gitops/retail-store/project.yaml
+
+    - name: Initialize Argo CD Application
+      shell: bash
+      run: |
+        kubectl apply -f "$RUNNER_TEMP/application.yaml"
+
+        kubectl get application "$ARGOCD_APP_NAME" \
+          --namespace "$ARGOCD_NAMESPACE"
+
+    - name: Wait for application synchronization and health
+      shell: bash
+      run: |
+        echo "Waiting for Argo CD application: $ARGOCD_APP_NAME"
+        echo "Synchronization timeout: ${APP_SYNC_TIMEOUT}s"
+
+        deadline=$((SECONDS + APP_SYNC_TIMEOUT))
+
+        while (( SECONDS < deadline )); do
+          application=$(kubectl get application "$ARGOCD_APP_NAME" \
+            --namespace "$ARGOCD_NAMESPACE" \
+            --request-timeout=15s \
+            -o json)
+
+          sync_status=$(jq -r '.status.sync.status // "Unknown"' \
+            <<< "$application")
+
+          health_status=$(jq -r '.status.health.status // "Unknown"' \
+            <<< "$application")
+
+          operation_phase=$(jq -r '.status.operationState.phase // "Pending"' \
+            <<< "$application")
+
+          revision=$(jq -r '.status.sync.revision // empty' \
+            <<< "$application")
+
+          echo "Sync: $sync_status | Health: $health_status | Operation: $operation_phase | Elapsed: $((APP_SYNC_TIMEOUT - deadline + SECONDS))s"
+
+          if [[ "$sync_status" == "Synced" &&
+                "$health_status" == "Healthy" &&
+                "$operation_phase" == "Succeeded" &&
+                -n "$revision" ]]; then
+
+            echo "Application synchronized and healthy"
+            echo "Git revision: $revision"
+            exit 0
+          fi
+
+          sleep 15
+        done
+
+        echo "::error::Application did not become synchronized and healthy within ${APP_SYNC_TIMEOUT}s"
+        exit 1

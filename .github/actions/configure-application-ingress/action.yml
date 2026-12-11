@@ -1,0 +1,224 @@
+name: Configure Application Ingress
+description: Discover and verify the application ALB, configure DNS and validate the DNS alias
+
+runs:
+  using: composite
+  steps:
+    - name: Retrieve application load balancer
+      id: application-alb
+      shell: bash
+      run: |
+        echo "Waiting for application load balancer hostname"
+
+        kubectl wait \
+          --namespace "$APP_NAMESPACE" \
+          --for=jsonpath='{.status.loadBalancer.ingress[0].hostname}' \
+          ingress/ui \
+          --timeout=300s
+
+        ALB_HOSTNAME=$(kubectl get ingress ui \
+          --namespace "$APP_NAMESPACE" \
+          -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+
+        if [[ -z "$ALB_HOSTNAME" ]]; then
+          echo "::error::Application load balancer hostname is missing"
+          exit 1
+        fi
+
+        echo "Application load balancer: $ALB_HOSTNAME"
+
+        echo "hostname=$ALB_HOSTNAME" >> "$GITHUB_OUTPUT"
+
+        kubectl get ingress ui \
+          --namespace "$APP_NAMESPACE" \
+          -o wide
+
+    - name: Verify application load balancer
+      id: application-alb-details
+      shell: bash
+      env:
+        ALB_HOSTNAME: ${{ steps.application-alb.outputs.hostname }}
+      run: |
+        echo "Discovering application load balancer"
+
+        ALB_JSON=$(aws elbv2 describe-load-balancers \
+          --region "$AWS_REGION" \
+          --output json |
+          jq -e --arg hostname "$ALB_HOSTNAME" '
+            [.LoadBalancers[] | select(.DNSName == $hostname)] |
+            if length == 1 then .[0]
+            else error("Expected exactly one matching load balancer")
+            end
+          ')
+
+        echo "$ALB_JSON" | jq '{
+          LoadBalancerArn,
+          DNSName,
+          CanonicalHostedZoneId,
+          Scheme,
+          Type,
+          State,
+          IpAddressType
+        }'
+
+        ALB_ARN=$(jq -er '.LoadBalancerArn' <<< "$ALB_JSON")
+        ALB_ZONE_ID=$(jq -er '.CanonicalHostedZoneId' <<< "$ALB_JSON")
+
+        jq -e '
+          .Scheme == "internet-facing" and
+          .Type == "application" and
+          .IpAddressType == "ipv4"
+        ' <<< "$ALB_JSON" >/dev/null
+
+        aws elbv2 wait load-balancer-available \
+          --region "$AWS_REGION" \
+          --load-balancer-arns "$ALB_ARN"
+
+        echo "Application load balancer is active"
+
+        echo "arn=$ALB_ARN" >> "$GITHUB_OUTPUT"
+        echo "zone-id=$ALB_ZONE_ID" >> "$GITHUB_OUTPUT"
+
+    - name: Verify application target health
+      shell: bash
+      env:
+        ALB_ARN: ${{ steps.application-alb-details.outputs.arn }}
+      run: |
+        TARGET_GROUPS=$(aws elbv2 describe-target-groups \
+          --region "$AWS_REGION" \
+          --load-balancer-arn "$ALB_ARN" \
+          --output json)
+
+        echo "$TARGET_GROUPS" | jq '.TargetGroups[] | {
+          TargetGroupArn,
+          TargetType,
+          Protocol,
+          Port,
+          HealthCheckPath
+        }'
+
+        TARGET_GROUP_ARN=$(jq -er '
+          .TargetGroups |
+          if length == 1 and .[0].TargetType == "ip"
+          then .[0].TargetGroupArn
+          else error("Expected exactly one IP target group")
+          end
+        ' <<< "$TARGET_GROUPS")
+
+        echo "Waiting for healthy application targets"
+
+        deadline=$((SECONDS + 300))
+
+        while (( SECONDS < deadline )); do
+          TARGET_HEALTH=$(aws elbv2 describe-target-health \
+            --region "$AWS_REGION" \
+            --target-group-arn "$TARGET_GROUP_ARN" \
+            --output json)
+
+          echo "$TARGET_HEALTH" | jq '.TargetHealthDescriptions'
+
+          if jq -e '
+            .TargetHealthDescriptions |
+            length > 0 and
+            all(.[]; .TargetHealth.State == "healthy")
+          ' <<< "$TARGET_HEALTH" >/dev/null; then
+            echo "All registered application targets are healthy"
+            exit 0
+          fi
+
+          sleep 15
+        done
+
+        echo "::error::Application targets did not become healthy"
+        exit 1
+
+    - name: Configure application DNS
+      shell: bash
+      env:
+        ALB_HOSTNAME: ${{ steps.application-alb.outputs.hostname }}
+        ALB_ZONE_ID: ${{ steps.application-alb-details.outputs.zone-id }}
+      run: |
+        : "${APP_DOMAIN:?APP_DOMAIN is required}"
+        : "${ROUTE53_HOSTED_ZONE_ID:?Hosted zone ID is required}"
+        : "${ALB_HOSTNAME:?ALB hostname is required}"
+        : "${ALB_ZONE_ID:?ALB hosted zone ID is required}"
+
+        RECORD_NAME="${APP_DOMAIN%.}."
+
+        HOSTED_ZONE=$(aws route53 get-hosted-zone \
+          --id "$ROUTE53_HOSTED_ZONE_ID" \
+          --output json)
+
+        jq -e --arg name "$RECORD_NAME" '
+          .HostedZone.Name as $zone |
+          .HostedZone.Config.PrivateZone == false and
+          ($name == $zone or
+            ($name | endswith("." + $zone)))
+        ' <<< "$HOSTED_ZONE" >/dev/null
+
+        CHANGE_BATCH=$(jq -n \
+          --arg name "$RECORD_NAME" \
+          --arg hostname "${ALB_HOSTNAME%.}." \
+          --arg zone "$ALB_ZONE_ID" '
+          {
+            Comment: "Retail Store disposable application",
+            Changes: [
+              {
+                Action: "UPSERT",
+                ResourceRecordSet: {
+                  Name: $name,
+                  Type: "A",
+                  AliasTarget: {
+                    HostedZoneId: $zone,
+                    DNSName: $hostname,
+                    EvaluateTargetHealth: true
+                  }
+                }
+              }
+            ]
+          }
+        ')
+
+        echo "$CHANGE_BATCH" | jq .
+
+        CHANGE_ID=$(aws route53 change-resource-record-sets \
+          --hosted-zone-id "$ROUTE53_HOSTED_ZONE_ID" \
+          --change-batch "$CHANGE_BATCH" \
+          --query 'ChangeInfo.Id' \
+          --output text)
+
+        echo "Route 53 change: $CHANGE_ID"
+
+        aws route53 wait resource-record-sets-changed \
+          --id "$CHANGE_ID"
+
+        echo "DNS alias configuration completed"
+
+    - name: Verify application DNS
+      shell: bash
+      env:
+        ALB_HOSTNAME: ${{ steps.application-alb.outputs.hostname }}
+        ALB_ZONE_ID: ${{ steps.application-alb-details.outputs.zone-id }}
+      run: |
+        RECORD_NAME="${APP_DOMAIN%.}."
+
+        RECORDS=$(aws route53 list-resource-record-sets \
+          --hosted-zone-id "$ROUTE53_HOSTED_ZONE_ID" \
+          --output json |
+          jq --arg name "$RECORD_NAME" '
+            [.ResourceRecordSets[] |
+              select(.Name == $name and .Type == "A")]
+          ')
+
+        echo "$RECORDS" | jq .
+
+        jq -e \
+          --arg hostname "${ALB_HOSTNAME%.}." \
+          --arg zone "$ALB_ZONE_ID" '
+            length == 1 and
+            .[0].AliasTarget.DNSName == $hostname and
+            .[0].AliasTarget.HostedZoneId == $zone and
+            .[0].AliasTarget.EvaluateTargetHealth == true
+          ' <<< "$RECORDS" >/dev/null
+
+        echo "Application DNS alias verified successfully"

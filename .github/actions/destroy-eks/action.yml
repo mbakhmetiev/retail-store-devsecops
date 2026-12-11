@@ -1,0 +1,98 @@
+name: Destroy EKS
+description: Delete EKS infrastructure and verify residual resource cleanup
+
+inputs:
+  cluster-exists:
+    description: Whether the EKS cluster existed before destruction
+    required: true
+  vpc-id:
+    description: Disposable environment VPC ID when the cluster exists
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Delete EKS cluster
+      if: inputs.cluster-exists == 'true'
+      shell: bash
+      run: |
+        eksctl delete cluster \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION" \
+          --wait
+
+        echo "EKS cluster deletion completed"
+
+    - name: Verify EKS cluster removal
+      shell: bash
+      run: |
+        CLUSTERS=$(aws eks list-clusters \
+          --region "$AWS_REGION" \
+          --output json)
+
+        jq -e --arg name "$EKS_CLUSTER_NAME" '
+          .clusters | index($name) == null
+        ' <<< "$CLUSTERS" >/dev/null
+
+        echo "EKS cluster removal verified"
+
+    - name: Verify CloudFormation cleanup
+      shell: bash
+      run: |
+        STACKS=$(aws cloudformation list-stacks \
+          --region "$AWS_REGION" \
+          --query "StackSummaries[?starts_with(StackName, 'eksctl-${EKS_CLUSTER_NAME}-') && StackStatus!='DELETE_COMPLETE'].[StackName,StackStatus]" \
+          --output json)
+
+        echo "$STACKS" | jq .
+
+        if ! jq -e 'length == 0' \
+          <<< "$STACKS" >/dev/null; then
+          echo "::error::Remaining CloudFormation stacks detected"
+          exit 1
+        fi
+
+        echo "CloudFormation cleanup verified"
+
+    - name: Verify disposable VPC removal
+      if: inputs.cluster-exists == 'true'
+      shell: bash
+      env:
+        VPC_ID: ${{ inputs.vpc-id }}
+      run: |
+        : "${VPC_ID:?Disposable environment VPC ID is required}"
+
+        VPCS=$(aws ec2 describe-vpcs \
+          --region "$AWS_REGION" \
+          --filters "Name=vpc-id,Values=$VPC_ID" \
+          --output json)
+
+        jq -e '.Vpcs | length == 0' \
+          <<< "$VPCS" >/dev/null
+
+        echo "Disposable VPC removal verified: $VPC_ID"
+
+    - name: Verify residual project VPCs
+      shell: bash
+      run: |
+        VPCS=$(aws ec2 describe-vpcs \
+          --region "$AWS_REGION" \
+          --filters \
+            "Name=tag:Project,Values=$PROJECT_NAME" \
+            "Name=tag:Lifecycle,Values=disposable" \
+          --output json)
+
+        echo "$VPCS" | jq '.Vpcs[] | {
+          VpcId,
+          State,
+          Tags
+        }'
+
+        if ! jq -e '.Vpcs | length == 0' \
+          <<< "$VPCS" >/dev/null; then
+          echo "::error::Residual disposable project VPCs detected"
+          exit 1
+        fi
+
+        echo "No tagged disposable project VPCs remain"

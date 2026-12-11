@@ -49,16 +49,13 @@ jobs:
         with:
           ref: ${{ env.TARGET_REVISION }}
 
-      - name: Setup mise
-        uses: jdx/mise-action@v3
+      - name: Setup infrastructure tools
+        uses: ./.github/actions/setup-infrastructure
         with:
-          install: false
-
-      - name: Install verification tools
-        run: mise install kubectl jq yq
+          tools: kubectl jq yq
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: ./.github/actions/configure-aws
         with:
           role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -66,176 +63,10 @@ jobs:
           role-session-name: github-eks-verify
           role-duration-seconds: 900
 
-      - name: Check disposable cluster
+      - name: Discover verification environment
         id: cluster
-        shell: bash
-        run: |
-          if result=$(aws eks describe-cluster \
-            --name "$EKS_CLUSTER_NAME" \
-            --region "$AWS_REGION" \
-            --query 'cluster.status' \
-            --output text 2>&1); then
+        uses: ./.github/actions/discover-verification-environment
 
-            if [[ "$result" != "ACTIVE" ]]; then
-              echo "::error::Unexpected cluster state: $result"
-              exit 1
-            fi
-
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "EKS cluster is active."
-
-          elif [[ "$result" == *ResourceNotFoundException* ]]; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "EKS cluster does not exist. Skipping verification."
-
-          else
-            echo "::error::Unable to determine EKS cluster state"
-            echo "$result"
-            exit 1
-          fi
-
-      - name: Configure Kubernetes access
+      - name: Verify application release
         if: steps.cluster.outputs.exists == 'true'
-        run: |
-          aws eks update-kubeconfig \
-            --name "$EKS_CLUSTER_NAME" \
-            --region "$AWS_REGION"
-
-          kubectl get nodes
-
-      - name: Wait for Argo CD application
-        if: steps.cluster.outputs.exists == 'true'
-        shell: bash
-        run: |
-          deadline=$((SECONDS + 300))
-
-          while (( SECONDS < deadline )); do
-            application=$(kubectl get application "$ARGOCD_APP_NAME" \
-              --namespace "$ARGOCD_NAMESPACE" \
-              --request-timeout=15s \
-              -o json)
-
-            jq -c '{
-              sync: .status.sync.status,
-              health: .status.health.status,
-              revision: .status.sync.revision
-            }' <<< "$application"
-
-            if jq -e --arg revision "$TARGET_REVISION" '
-              .status.sync.status == "Synced" and
-              .status.health.status == "Healthy" and
-              .status.sync.revision == $revision
-            ' <<< "$application" > /dev/null; then
-              echo "Application synchronized and healthy."
-              exit 0
-            fi
-
-            sleep 15
-          done
-
-          echo "::error::Argo CD reconciliation timed out"
-          exit 1
-
-      - name: Verify application deployments
-        if: steps.cluster.outputs.exists == 'true'
-        shell: bash
-        run: |
-          release=src/app/chart/values-release.yaml
-
-          for service in cart catalog checkout orders ui; do
-            tag=$(yq -r ".${service}.image.tag" "$release")
-
-            if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::Invalid release tag for $service"
-              exit 1
-            fi
-
-            expected="${AWS_ECR_REGISTRY}/${AWS_ECR_REPOSITORY_PREFIX}-${service}:${tag}"
-
-            echo "=== $service ==="
-            echo "Expected image: $expected"
-
-            deployment_name=$(kubectl get deployments \
-              --namespace "$APP_NAMESPACE" \
-              -o json | jq -er --arg image "$expected" '
-                [.items[]
-                  | select(any(.spec.template.spec.containers[];
-                      .image == $image))
-                  | .metadata.name
-                ]
-                | if length == 1 then .[0]
-                  else error("Expected exactly one matching deployment")
-                  end
-              ')
-
-            echo "Deployment: $deployment_name"
-
-            kubectl rollout status "deployment/$deployment_name" \
-              --namespace "$APP_NAMESPACE" \
-              --timeout=120s
-
-            deployment=$(kubectl get deployment "$deployment_name" \
-              --namespace "$APP_NAMESPACE" \
-              -o json)
-
-            jq -e --arg image "$expected" '
-              any(.spec.template.spec.containers[]; .image == $image)
-            ' <<< "$deployment"
-
-            selector=$(jq -r '
-              .spec.selector.matchLabels
-              | to_entries
-              | map("\(.key)=\(.value)")
-              | join(",")
-            ' <<< "$deployment")
-
-            test -n "$selector"
-
-            pods=$(kubectl get pods \
-              --namespace "$APP_NAMESPACE" \
-              --selector "$selector" \
-              -o json)
-
-            jq -r '
-              .items[]
-              | select(.metadata.deletionTimestamp == null)
-              | .metadata.name as $pod
-              | .status.containerStatuses[]?
-              | [$pod, .image, .imageID, .ready]
-              | @tsv
-            ' <<< "$pods"
-
-            replicas=$(jq '.spec.replicas // 1' <<< "$deployment")
-
-            jq -e \
-              --arg image "$expected" \
-              --argjson replicas "$replicas" '
-              [.items[]
-                | select(.metadata.deletionTimestamp == null)
-              ] as $pods
-              | ($replicas > 0)
-                and (($pods | length) == $replicas)
-                and all($pods[];
-                  .status.phase == "Running"
-                  and any(.status.containerStatuses[]?;
-                    .image == $image
-                    and .ready == true
-                    and (.imageID | length) > 0
-                  )
-                )
-            ' <<< "$pods"
-          done
-
-      - name: Verify public application
-        if: steps.cluster.outputs.exists == 'true'
-        shell: bash
-        run: |
-          status=$(curl --silent --show-error \
-            --connect-timeout 5 \
-            --max-time 30 \
-            --output /dev/null \
-            --write-out '%{http_code}' \
-            "https://${APP_DOMAIN}/")
-
-          echo "HTTP status: $status"
-          test "$status" = "200"
+        uses: ./.github/actions/verify-application-release

@@ -1,0 +1,48 @@
+name: Discover Verification Environment
+description: Check disposable EKS cluster state and configure Kubernetes access
+
+outputs:
+  exists:
+    description: Whether the disposable EKS cluster exists
+    value: ${{ steps.cluster.outputs.exists }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check disposable cluster
+      id: cluster
+      shell: bash
+      run: |
+        if result=$(aws eks describe-cluster \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION" \
+          --query 'cluster.status' \
+          --output text 2>&1); then
+
+          if [[ "$result" != "ACTIVE" ]]; then
+            echo "::error::Unexpected cluster state: $result"
+            exit 1
+          fi
+
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "EKS cluster is active."
+
+        elif [[ "$result" == *ResourceNotFoundException* ]]; then
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+          echo "EKS cluster does not exist. Skipping verification."
+
+        else
+          echo "::error::Unable to determine EKS cluster state"
+          echo "$result"
+          exit 1
+        fi
+
+    - name: Configure Kubernetes access
+      if: steps.cluster.outputs.exists == 'true'
+      shell: bash -e {0}
+      run: |
+        aws eks update-kubeconfig \
+          --name "$EKS_CLUSTER_NAME" \
+          --region "$AWS_REGION"
+
+        kubectl get nodes

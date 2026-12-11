@@ -165,3 +165,50 @@ scans them, generates SBOMs and publishes the same images to Amazon ECR.
 The upstream Docker Compose and Kubernetes distribution scripts were
 also removed because they are not required by the implemented delivery
 architecture.
+
+### Implementation update — Local development tooling
+
+Date: 2026-12-11
+
+Following dependency analysis, the following obsolete upstream
+development components were removed:
+
+- Tilt and its toolchain configuration.
+- The unused slim Helmfile configuration.
+- Tilt-specific Helmfile values templates.
+- The legacy random password generation script.
+
+The legacy password generator used Bash RANDOM and MD5, which
+did not provide sufficient password entropy.
+
+The following capabilities are retained:
+
+- Nx, mise, Yarn and Lefthook.
+- Docker Compose and service-level development configurations.
+- kind and the full application Helmfile.
+- Application Helm charts and GitOps values files.
+- Cypress end-to-end testing.
+- OpenTelemetry, Jaeger and load generation.
+- The recommendations OpenAPI specification required by the UI.
+
+The AWS deployment architecture and GitHub Actions workflows
+remain unchanged.
+
+#### Validation
+
+Offline configuration validation completed successfully:
+
+- Standalone Helmfile rendering for all five application services.
+- Umbrella Helm chart dependency and lint validation.
+- Individual and combined GitOps values-file rendering.
+- ECR image repository parameter injection using synthetic values.
+- Docker Compose configuration validation, including tracing.
+- E2E image tag and UI NodePort configuration.
+- Git diff whitespace validation.
+
+Full E2E execution, runtime database authentication, external Secret
+references, actual ECR image availability and ALB ingress parameter
+verification were not performed during this cleanup.
+
+Docker Compose password handling remains a separate security
+hardening opportunity.

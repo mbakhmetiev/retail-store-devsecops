@@ -1,11 +1,11 @@
 # ADR-0002: Continuous Integration and Delivery Architecture
 
-| Attribute | Value |
-|---|---|
-| Status | Accepted |
-| Date | 2026-11-28 |
-| Related decision | ADR-0001 |
-| Validation | Pending |
+| Attribute        | Value      |
+| ---------------- | ---------- |
+| Status           | Accepted   |
+| Date             | 2026-11-28 |
+| Related decision | ADR-0001   |
+| Validation       | Pending    |
 
 ## Context
 
@@ -83,22 +83,22 @@ Reusable workflows and explicit job dependencies will provide orchestration wher
 
 ## Workflow Decision Register
 
-| Component | Decision | Rationale |
-|---|---|---|
-| pr.yaml | Adapt | Preserve existing application validation |
-| artifacts.yaml | Adapt | Reuse container build orchestration and introduce private ECR publishing |
-| publish-build.yml | Adapt | Support automatic and manual delivery |
-| release-please.yml | Remove | Eliminate dependency on upstream release automation |
-| e2e-test.yml | Adapt | Preserve E2E capabilities with manual execution initially |
-| oss.yml | Retain | Preserve open-source attribution |
-| setup-env | Retain | Reuse centralized toolchain management |
-| setup-docker | Adapt | Simplify container build architecture |
-| SAST workflow | Introduce | Source code security |
-| SCA workflow | Introduce | Dependency vulnerability detection |
-| Secrets workflow | Introduce | Credential exposure detection |
-| Container scanning workflow | Introduce | Container image security |
-| SBOM workflow | Introduce | Software component inventory |
-| GitOps workflow | Introduce | Automated desired-state updates |
+| Component                   | Decision  | Rationale                                                                |
+| --------------------------- | --------- | ------------------------------------------------------------------------ |
+| pr.yaml                     | Adapt     | Preserve existing application validation                                 |
+| artifacts.yaml              | Adapt     | Reuse container build orchestration and introduce private ECR publishing |
+| publish-build.yml           | Adapt     | Support automatic and manual delivery                                    |
+| release-please.yml          | Remove    | Eliminate dependency on upstream release automation                      |
+| e2e-test.yml                | Adapt     | Preserve E2E capabilities with manual execution initially                |
+| oss.yml                     | Retain    | Preserve open-source attribution                                         |
+| setup-env                   | Retain    | Reuse centralized toolchain management                                   |
+| setup-docker                | Adapt     | Simplify container build architecture                                    |
+| SAST workflow               | Introduce | Source code security                                                     |
+| SCA workflow                | Introduce | Dependency vulnerability detection                                       |
+| Secrets workflow            | Introduce | Credential exposure detection                                            |
+| Container scanning workflow | Introduce | Container image security                                                 |
+| SBOM workflow               | Introduce | Software component inventory                                             |
+| GitOps workflow             | Introduce | Automated desired-state updates                                          |
 
 ## Alternatives Considered
 
@@ -153,3 +153,15 @@ Validation results will be documented progressively.
 ## Guiding Principle
 
 Preserve existing application engineering capabilities while introducing a complete, modular and reproducible DevSecOps delivery architecture.
+
+### Implementation update — Repository cleanup
+
+The upstream `setup-docker` composite action and multi-architecture
+manifest publishing targets were subsequently removed.
+
+The implemented delivery pipeline builds Linux AMD64 container images,
+scans them, generates SBOMs and publishes the same images to Amazon ECR.
+
+The upstream Docker Compose and Kubernetes distribution scripts were
+also removed because they are not required by the implemented delivery
+architecture.

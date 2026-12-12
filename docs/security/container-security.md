@@ -1,5 +1,9 @@
 # Practical DevSecOps: Container Image Security with Trivy
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/actions/container-scan/action.yml`](../../.github/actions/container-scan/action.yml). The repository configuration is the source of truth.
+
 ## Purpose and scope
 
 Container image scanning identifies known vulnerabilities in operating-system packages and detectable application dependencies in the built artifact. It complements source-level SCA, which examines manifests and lockfiles. It does not establish exploitability, runtime exposure or absence of vulnerabilities.
@@ -10,7 +14,7 @@ Build and scan images in the same job so they share the local Docker daemon. Exp
 
 ## Reusable GitHub Actions composite action
 
-Create `.github/actions/container-scan/action.yml`:
+The project implements `.github/actions/container-scan/action.yml`:
 
 ```yaml
 name: Container Image Security
@@ -113,3 +117,9 @@ jq -s '[.[] | .Results[]?.Vulnerabilities[]? | .VulnerabilityID] | unique | leng
 
 - [Trivy documentation](https://trivy.dev/)
 - [GitHub Actions composite actions](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+
+## Project integration
+
+This composite action is shared by [application CI](../../.github/workflows/pr.yaml) and the [artifact publishing workflow](../../.github/workflows/artifacts.yaml).
+
+Pull requests select affected container projects. Manual application CI and release publication select all container projects. Release images are assessed before the same locally built images are published to ECR.

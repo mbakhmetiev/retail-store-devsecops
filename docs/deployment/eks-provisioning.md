@@ -201,7 +201,9 @@ gh workflow run validate-aws-oidc.yml --repo "$GITHUB_REPOSITORY" --ref main
 gh run list --repo "$GITHUB_REPOSITORY" --workflow validate-aws-oidc.yml --limit 3
 ```
 
-[Run 47359163200](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47359163200) confirmed successful STS federation for both roles and ECR authentication on 2026-12-04. At the time of that federation test the infrastructure role had no attached permissions policies; the provisioning policy described below has since been applied. Negative authorization tests have not been performed.
+Positive STS federation has been validated for both roles,
+including private ECR authentication. Negative authorization
+tests remain deferred.
 
 ### Repeatability
 
@@ -215,18 +217,18 @@ GitHub configuration variables must not use the reserved `GITHUB_` prefix. The d
 
 The persistent role `retail-store-github-infra-deploy` is managed by Terraform in `terraform/bootstrap/identity`. Its inline policy `eks-infrastructure-management` is rendered from `policies/eks-deploy.json.tftpl`. The cluster name is passed to Terraform through `TF_VAR_eks_cluster_name` to scope eksctl-generated resource names, not to provision EKS with Terraform.
 
-| Permission group                | Scope and purpose                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------------- |
-| EC2, EKS, Auto Scaling          | Broad service permissions restricted to the configured AWS region                           |
-| CloudFormation stack management | Stacks matching `eksctl-retail-store-devsecops-*`, including termination protection updates |
-| CloudFormation discovery        | Regional stack listing and template validation                                              |
-| SSM parameter discovery         | AWS public service parameters for optimized AMIs                                            |
-| IAM role management             | eksctl-generated role name prefix                                                           |
-| Managed policy attachment       | eksctl role prefix and explicit AWS managed policy ARN allowlist                            |
-| PassRole                        | eksctl role prefix; EKS and EC2 service conditions                                          |
-| IAM identity discovery          | Account IAM users and roles                                                                 |
-| EKS OIDC provider management    | Regional EKS issuer ARN pattern; provider listing separately allowed                        |
-| Service-linked role creation    | EKS, EKS node groups and Auto Scaling services                                              |
+| Permission group                | Scope and purpose                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| EC2, EKS, Auto Scaling          | Broad service permissions restricted to the configured AWS region                        |
+| CloudFormation stack management | Stacks matching `eksctl-${EKS_CLUSTER_NAME}-*`, including termination protection updates |
+| CloudFormation discovery        | Regional stack listing and template validation                                           |
+| SSM parameter discovery         | AWS public service parameters for optimized AMIs                                         |
+| IAM role management             | eksctl-generated role name prefix                                                        |
+| Managed policy attachment       | eksctl role prefix and explicit AWS managed policy ARN allowlist                         |
+| PassRole                        | eksctl role prefix; EKS and EC2 service conditions                                       |
+| IAM identity discovery          | Account IAM users and roles                                                              |
+| EKS OIDC provider management    | Regional EKS issuer ARN pattern; provider listing separately allowed                     |
+| Service-linked role creation    | EKS, EKS node groups and Auto Scaling services                                           |
 
 This is a functional lab baseline, not a fully least-privilege policy. In particular, regional EC2, EKS and Auto Scaling permissions are broad. Future components may require additional scoped permissions. Do not grant speculative permissions in advance.
 
@@ -250,7 +252,7 @@ Both workflows are manually dispatched from `main`, use the `infrastructure` Git
 Workflow: `.github/workflows/deploy-environment.yml`.
 
 1. Check out the repository and initialize mise without installing the full application toolchain.
-2. Install eksctl and kubectl; print tool versions.
+2. Install the required infrastructure tools: eksctl, kubectl, Helm, jq and yq.
 3. Assume the infrastructure IAM role using `aws-actions/configure-aws-credentials@v6.3.1`, checking the expected AWS account. Session name: `github-eks-deploy`; duration: 3600 seconds.
 4. Populate environment variables from repository configuration, check all template variables, and render `deploy/eks/cluster.yaml.tpl` into `$RUNNER_TEMP/cluster.yaml`.
 5. Validate with `eksctl create cluster -f "$RUNNER_TEMP/cluster.yaml" --dry-run`.
@@ -266,31 +268,26 @@ gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
 
 Select the deployment run when prompted. Interrupting the local watch with Ctrl+C does not cancel the remote workflow. Avoid cancelling provisioning itself because AWS resources may remain partially created.
 
-### Observed provisioning sequence
+### Platform and application provisioning
 
-Successful [run 47398940784](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47398940784), 2026-12-04, took **23m 08s** overall. The eksctl creation phase took approximately **22m 46s**. Times below are UTC and represent observed log milestones, not exact AWS resource completion timestamps.
+The deployment workflow delegates functional stages to reusable
+composite actions under `.github/actions/`.
 
-| Time              | Observed event                                              |
-| ----------------- | ----------------------------------------------------------- |
-| 18:33:26–27       | eksctl starts and submits the cluster CloudFormation stack  |
-| 18:50:29          | Cluster stack wait ends; initial add-on creation begins     |
-| 18:50:30–31       | VPC CNI, kube-proxy and CoreDNS creation accepted           |
-| 18:52:32          | VPC CNI reported active                                     |
-| 18:52:33–18:53:13 | VPC CNI IAM stack deployed and add-on updated; active again |
-| 18:53:14          | Managed node group stack submitted                          |
-| 18:56:10          | Cluster resources created; all three worker nodes ready     |
-| 18:56:11          | Metrics Server add-on creation accepted                     |
-| 18:56:12          | eksctl reports cluster ready                                |
-| 18:56:13–15       | AWS and Kubernetes verification succeeds                    |
+After EKS provisioning and verification, the workflow:
 
-The control plane and networking stack took approximately 17 minutes, the largest portion of the deployment. The managed node group stack took approximately three minutes. The initial VPC CNI warning about OIDC not yet being enabled occurred before the subsequent OIDC/IRSA configuration stage; the add-on was later reported active. Independently verifying the actual OIDC provider and CNI role association remains useful.
+1. Installs Argo CD.
+2. Configures IRSA and installs the AWS Load Balancer Controller.
+3. Creates the application namespace and database credentials.
+4. Applies the Argo CD AppProject and Application definitions.
+5. Waits for application synchronization and health.
+6. Verifies the application load balancer and target health.
+7. Configures Route 53 DNS and validates HTTPS connectivity.
 
-The cluster stack provisions the VPC, two public and two private subnets, internet gateway, single NAT gateway and Elastic IP, routing, security groups, cluster IAM role and EKS control plane. Separate stacks manage the VPC CNI IAM role and managed node group.
+Application desired state is maintained in `src/app/chart/`
+and `gitops/retail-store/`.
 
-| Availability zone | Public subnet | Private subnet |
-| ----------------- | ------------- | -------------- |
-| us-east-1a        | 10.0.0.0/19   | 10.0.64.0/19   |
-| us-east-1b        | 10.0.32.0/19  | 10.0.96.0/19   |
+See the [load balancer controller runbook](aws-load-balancer-controller.md)
+for networking and workload identity configuration.
 
 ### Infrastructure verification
 
@@ -306,21 +303,23 @@ kubectl get pods -A
 
 These Kubernetes commands run on the GitHub-hosted runner under the infrastructure role, not the local IAM user.
 
-| Check                    | Observed result                               |
-| ------------------------ | --------------------------------------------- |
-| Cluster status           | ACTIVE, Kubernetes 1.36                       |
-| Worker nodes             | 3/3 Ready, no public IP addresses             |
-| Node version             | v1.36.5-eks-9adbfea                           |
-| Node OS and architecture | Amazon Linux 2023, AMD64                      |
-| Container runtime        | containerd 2.3.7                              |
-| VPC CNI                  | 3 pods, all containers ready                  |
-| CoreDNS                  | 2 pods, all containers ready                  |
-| kube-proxy               | 3 pods, all containers ready                  |
-| Container restarts       | Zero across the eight observed pods           |
-| Metrics Server           | Creation accepted; pod readiness not verified |
-| Application workloads    | Not deployed                                  |
+Successful lifecycle runs have verified the active EKS cluster,
+ready worker nodes and deployed application workloads.
 
-The workflow lists nodes and pods but does not yet enforce the expected node count or pod readiness as automated assertions. The results above were reviewed from the run logs.
+The independent verification workflow additionally checks
+Argo CD synchronization, the expected Git revision, workload
+image references, deployment readiness and HTTPS connectivity.
+
+```bash
+gh workflow run verify-deployment.yml \
+  --ref main --repo "$GITHUB_REPOSITORY"
+
+gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
+```
+
+When the cluster is absent, application runtime verification
+is skipped. Inspect the workflow logs to distinguish successful
+runtime validation from a successful skip.
 
 ### Kubernetes authorization
 
@@ -335,7 +334,7 @@ aws eks list-associated-access-policies \
   --cluster-name "$EKS_CLUSTER_NAME" --principal-arn "$INFRA_ROLE_ARN"
 ```
 
-This grants full Kubernetes administration, sufficient for future Helm and Argo CD installations at the Kubernetes authorization layer. Additional AWS-side permissions may be required. Personal IAM user access is intentionally deferred; the AWS console may display `Unauthorized` for Kubernetes resources even while the automated workflow succeeds. Do not create manual access entries as part of this milestone.
+This grants full Kubernetes administration for the automated Helm, Argo CD and application deployment operations. Personal IAM user access is intentionally deferred; the AWS console may display `Unauthorized` for Kubernetes resources even while the automated workflow succeeds. Do not create manual access entries as part of this milestone.
 
 ### Destruction
 
@@ -393,13 +392,14 @@ terraform -chdir=terraform/bootstrap/registry plan
 
 Both plans should report no changes. Preserve the S3 state bucket, six ECR repositories and their images, GitHub OIDC provider and roles, existing ACM certificate and Route 53 hosted zone. Verify the certificate and hosted zone separately when relevant.
 
-The destruction workflow removes application DNS and workloads while their controllers are operational, checks load balancer cleanup, and then destroys EKS. End-to-end validation of the current modular lifecycle remains pending.
+The destruction workflow removes application DNS and workloads while their controllers are operational, checks load balancer cleanup, and then destroys EKS. The current modular deployment and destruction workflows have completed successful end-to-end lifecycle validation.
 
 ## Troubleshooting and lessons learned
 
 ### Missing managed policy attachment permission
 
-Initial deployment [run 47369727978](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47369727978) failed after 17m 40s. The cluster and VPC CNI stacks were `CREATE_COMPLETE`; the managed node group stack rolled back. CloudFormation reported `iam:AttachRolePolicy` denied for `NodeInstanceRole`.
+If CloudFormation reports `iam:AttachRolePolicy` denied for
+`NodeInstanceRole`, inspect the node group policy requirements.
 
 The generated node group template required `AmazonEC2ContainerRegistryPullOnly`, `AmazonEKSWorkerNodePolicy` and `AmazonSSMManagedInstanceCore`. The last policy was absent from the infrastructure role's managed-policy allowlist. Inspect the generated template rather than broadening IAM indiscriminately:
 
@@ -414,7 +414,10 @@ The JSON output preserved the template object; the earlier text-output approach 
 
 ### Missing CloudFormation termination protection permission
 
-Initial destruction [run 47377906103](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47377906103) failed before deleting the node group stack because eksctl attempted `cloudformation:UpdateTerminationProtection`. The correction added this action to `CloudFormationStackManagement`, retaining the existing stack ARN scope.
+eksctl may require `cloudformation:UpdateTerminationProtection`
+during destruction. This permission is included in the
+`CloudFormationStackManagement` statement and restricted
+to the configured cluster stack prefix.
 
 Both corrections were applied through the persistent Terraform identity root and committed to the repository. No manual changes to the disposable cluster were needed.
 
@@ -422,50 +425,46 @@ Both corrections were applied through the persistent Terraform identity root and
 
 ```bash
 gh run list --workflow deploy-environment.yml --limit 1 --repo "$GITHUB_REPOSITORY"
-gh run view <RUN_ID> --log-failed --repo "$GITHUB_REPOSITORY"
+read -r -p "Workflow run ID: " RUN_ID
+gh run view "$RUN_ID" --log-failed --repo "$GITHUB_REPOSITORY"
 aws cloudformation describe-stack-events \
   --stack-name "eksctl-${EKS_CLUSTER_NAME}-nodegroup-workers" \
   --query "StackEvents[?ResourceStatus=='CREATE_FAILED'].[Timestamp,LogicalResourceId,ResourceStatusReason]" \
   --output table
 ```
 
-For running workflows, use `gh run watch` for step progress or `gh run view <RUN_ID> --web` for live logs. For deleted stacks, use the historical full stack ID rather than the stack name. Use explicit `--repo "$GITHUB_REPOSITORY"` for GitHub CLI commands: repository variable lookup unexpectedly targeted the upstream repository even after setting the default repository. The underlying CLI behavior remains unconfirmed.
+For running workflows, use `gh run watch` for step progress or `gh run view "$RUN_ID" --web` for live logs. For deleted stacks, use the historical full stack ID rather than the stack name. Use explicit `--repo "$GITHUB_REPOSITORY"` for GitHub CLI commands: repository variable lookup unexpectedly targeted the upstream repository even after setting the default repository. The underlying CLI behavior remains unconfirmed.
 
 ## Lifecycle validation status
 
-| Operation                                | Run                                                                                           | Result                                    | Duration                     |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------- |
-| Initial deployment                       | 47369727978                                                                                   | Failed: managed policy attachment         | 17m 40s                      |
-| Initial destruction                      | 47377906103                                                                                   | Failed: termination protection permission | Failed before stack deletion |
-| Recovery destruction                     | [47397014785](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47397014785) | Successful                                | 5m 49s                       |
-| Second deployment                        | [47398940784](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47398940784) | Successful                                | 23m 08s                      |
-| Destruction of fully operational cluster | [47405069686](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47405069686) | Successful                                | 14m 49s                      |
+The following operations have been validated:
 
-Recovery destruction was verified: all three CloudFormation stacks reached `DELETE_COMPLETE`, the EKS cluster and VPC disappeared, the NAT gateway was deleted, and no project-tagged EBS volumes, Elastic IPs or matching eksctl IAM roles remained. The failed deployment had not created a working node group, so this does not establish cleanup of a fully operational cluster. CloudFormation `DeletionTime` records deletion initiation, not completion.
+- Repeated deployment from the retained bootstrap foundation.
+- Automated platform and application installation.
+- Application access through ALB, Route 53 and HTTPS.
+- Independent deployment verification.
+- Automatic application updates through GitOps.
+- Declarative release rollback and restoration.
+- Complete disposable environment destruction.
+- Independent AWS resource cleanup checks.
+- Preservation of the bootstrap foundation during routine destruction.
+- Subsequent full bootstrap decommissioning.
 
-### Full environment destruction validation
-
-On 2026-12-04, the destruction workflow completed successfully in 14m 49s after the successful 23m 08s provisioning run. Combined workflow execution time was 37m 57s, excluding the interval between runs.
-
-| Post-destruction check                                                           | Observed result                              |
-| -------------------------------------------------------------------------------- | -------------------------------------------- |
-| EKS cluster list in us-east-1                                                    | Empty                                        |
-| CloudFormation stacks with the project cluster prefix, excluding DELETE_COMPLETE | None                                         |
-| Project-tagged EC2 instances in pending, running, stopping or stopped states     | None                                         |
-| Project-tagged EBS volumes                                                       | None                                         |
-| Project-tagged VPCs                                                              | None                                         |
-| Terraform identity plan                                                          | No changes; state lock acquired and released |
-| Terraform registry plan                                                          | No changes; state lock acquired and released |
-
-The identity refresh confirmed the persistent GitHub OIDC provider, both GitHub IAM roles and their inline policies. The registry refresh confirmed all six private ECR repositories. Both Terraform roots matched their configuration after teardown. This validates preservation of the managed bootstrap resources, not the contents of every ECR image or the separate DNS and ACM resources.
-
-The full-cycle checks did not independently verify NAT gateways, Elastic IPs, cluster-specific IAM roles or the EKS OIDC provider. Tag-based queries cannot exclude untagged orphan resources. The earlier partial-environment cleanup checks must not be treated as evidence for these resources in the second cycle.
+See the [architecture acceptance report](../validation/e2e-acceptance.md)
+for reproducible validation procedures.
 
 ## Remaining work and limitations
 
-- The full EKS provisioning/destruction cycle is validated. Independent residual-resource checks noted above remain a limitation.
-- Metrics Server readiness, actual IMDS isolation and independent OIDC/IRSA association verification remain unverified.
-- Human Kubernetes access is deferred; the automation role is cluster administrator.
-- Harden public API connectivity, control plane logging, IAM scope and workflow supply-chain controls later. Negative authorization tests have not been performed. The successful run reported a non-blocking Node.js 20 action deprecation warning.
-- Single NAT gateway trades availability for lower lab cost. EKS, EC2, NAT and EBS incur charges while running; persistent ECR and S3 storage may continue to incur charges after teardown.
-- Argo CD, AWS Load Balancer Controller, application GitOps deployment, DNS/HTTPS, source-to-website promotion and rollback remain future milestones.
+- Local Kubernetes operator access is not yet configured.
+- Automatic Argo CD drift correction is configured but its
+  runtime validation is deferred.
+- Actual IMDS isolation and negative authorization tests remain
+  unverified.
+- Public API connectivity, control plane logging, IAM scope
+  and workflow supply-chain controls require further hardening.
+- A single NAT gateway trades availability for lower lab cost.
+- Bootstrap reconstruction after full decommissioning remains
+  to be validated.
+
+This is a disposable engineering lab, not a production
+availability or security architecture.

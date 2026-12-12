@@ -1,5 +1,9 @@
 # Practical DevSecOps — Software Bill of Materials (SBOM)
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/actions/sbom/action.yml`](../../.github/actions/sbom/action.yml). The repository configuration is the source of truth.
+
 ## Purpose
 
 An SBOM is a machine-readable inventory of software components, their versions, identifiers and, where discoverable, dependency relationships. Unlike a vulnerability report, it describes what software is present rather than only what known vulnerabilities affect it. An inventory can be reassessed when new vulnerability intelligence becomes available.
@@ -14,7 +18,7 @@ Run the generator in the same CI job as the build to avoid rebuilding or transfe
 
 ## GitHub Actions implementation
 
-Create `.github/actions/sbom/action.yml`:
+The project implements `.github/actions/sbom/action.yml`:
 
 ```yaml
 name: Software Bill of Materials
@@ -158,3 +162,9 @@ The second query is a diagnostic for simple, flat inventories, not a general Cyc
 Count component occurrences separately from unique packages. A dependency node is not necessarily a package, and a dependency edge is not a vulnerability. Missing PURLs may be legitimate for non-package components. A null root version may be acceptable if the image reference identifies the build. Missing application ecosystems can indicate scanner coverage limitations, not absence of dependencies. Use ecosystem-specific inventories where appropriate.
 
 For production, validate against the matching CycloneDX schema, check expected inventory coverage, preserve image digest associations, and consider signing or attesting SBOMs. Store inventories with appropriate access controls and retention: they can reveal internal software composition. Reassess them against current vulnerability intelligence and correlate affected images with deployed workloads. An SBOM alone does not prove exploitability, provenance or absence of vulnerabilities.
+
+## Project integration
+
+This composite action is shared by [application CI](../../.github/workflows/pr.yaml) and the [artifact publishing workflow](../../.github/workflows/artifacts.yaml).
+
+Pull requests select affected container projects. Manual application CI and release publication select all container projects. Release images are assessed before the same locally built images are published to ECR.

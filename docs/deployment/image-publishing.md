@@ -69,14 +69,15 @@ gh workflow run publish-build.yml --ref main
 gh run list --workflow publish-build.yml --limit 3
 ```
 
-Select the intended run ID, then:
+Select the intended run ID from the workflow listing:
 
 ```bash
-gh run watch <RUN_ID> --exit-status
-gh run view <RUN_ID> --log
+read -r -p "Publishing workflow run ID: " RUN_ID
+gh run watch "$RUN_ID" --exit-status
+gh run view "$RUN_ID" --log
 ```
 
-Check that build, scan, SBOM, OIDC, ECR login and publication steps all succeed. Retrieve reports with `gh run download <RUN_ID> --dir reports/<RUN_ID>` (substitute the actual ID). Reports describe the images assessed in that run; do not assume reports from a later rebuild describe an earlier published artifact.
+Check that build, scan, SBOM, OIDC, ECR login and publication steps all succeed. Retrieve reports with `gh run download "$RUN_ID" --dir "reports/$RUN_ID"` (substitute the actual ID). Reports describe the images assessed in that run; do not assume reports from a later rebuild describe an earlier published artifact.
 
 ## Independently validate the registry
 
@@ -84,7 +85,7 @@ Use the run's actual commit SHA, not necessarily the current local HEAD:
 
 ```bash
 source .env
-RUN_ID=47297758385 # replace for subsequent runs
+# Reuse the selected publishing workflow run ID.
 IMAGE_TAG=$(gh run view "$RUN_ID" --json headSha --jq .headSha)
 (
   set -euo pipefail
@@ -138,21 +139,23 @@ When publication fails:
 
 Skipping existing tags automatically is not sufficient to guarantee that newly generated scan reports correspond to those existing artifacts. Digest-aware resume, unique build identifiers and reproducible builds are possible future improvements, not current requirements. The publishing role is not granted image deletion permissions.
 
-## Validation evidence
+## Validation status
 
-The first successful manual publication was GitHub Actions run [47297758385](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47297758385), on 4 December 2026. The build-and-publish job completed in 4m 49s. All six repositories were independently verified through `describe-images` with commit tag `65ad6e73fc91d0425364bb8e7d3a5a9eaae396fe` and OCI index media type.
+Manual and automatic image publishing have been validated,
+including independent ECR verification of all six image tags.
 
-| Component      | Published OCI index digest                                                |
-| -------------- | ------------------------------------------------------------------------- |
-| cart           | `sha256:d516d4b69f6aad43a5e63cd69b10af80485ccf29bc18ca32e0fd9e3b1450897a` |
-| catalog        | `sha256:ed181deb4935a6f1d84d3433234b7defdcd37be1eef54388624b1b73b8ec2f7a` |
-| checkout       | `sha256:7fdc570bca643d9af6546aadb27ada58be525d149d24b5406993601370b2ae12` |
-| orders         | `sha256:50f9d347a9fd9840ce95fbaaec22e9b33638d5ec6168c2c09eeabf945378af05` |
-| ui             | `sha256:88573052a9141440c7887caa50500fadf28a7ca6b7562310613988bcf96774a0` |
-| load-generator | `sha256:ec35df9e5897d3e378cf1ef2e24523a8a8868530b84523634aeec5f74665baa6` |
+Application deployment, release promotion, Argo CD reconciliation,
+rollback and restoration have also completed runtime validation.
 
-The cart platform and attestation descriptors were inspected independently. Other platform manifests, attestation authenticity, actual Kubernetes pulls, rerun recovery and negative OIDC tests remain unverified. Node.js 20 action deprecation warnings were non-blocking. Successful scans do not imply vulnerability-free images.
+OCI attestation authenticity, reproducible image builds,
+partial publication recovery and negative OIDC authorization
+tests remain unverified.
+
+See the [architecture acceptance report](../validation/e2e-acceptance.md).
 
 ## Application delivery
 
 ECR and identity resources remain persistent. GitHub Actions and eksctl manage the disposable AWS environment. Argo CD reconciles promoted application releases when EKS is deployed.
+
+Full decommissioning removes all ECR images. Publish a complete
+new release after reconstructing the bootstrap foundation.

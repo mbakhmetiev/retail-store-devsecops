@@ -16,7 +16,7 @@ The implementation separates infrastructure provisioning, application deployment
 - **GitHub Actions:** orchestrates infrastructure provisioning and platform bootstrap.
 - **eksctl:** creates the cluster-specific IAM role and Kubernetes ServiceAccount.
 - **Helm:** installs the AWS Load Balancer Controller and its Kubernetes resources.
-- **Argo CD:** manages application desired state, including future Ingress resources.
+- **Argo CD:** manages application desired state, including application Ingress resources.
 - **AWS Load Balancer Controller:** reconciles Kubernetes networking resources with AWS load balancers, target groups and associated resources.
 
 ```mermaid
@@ -33,26 +33,26 @@ flowchart TD
     HELM --> LBC[AWS Load Balancer Controller]
     SA --> LBC
     ROLE --> LBC
-    ARGO[Argo CD] -.-> ING[Application Ingress]
-    ING -.-> LBC
-    LBC -.-> ALB[Application Load Balancer]
-    ALB -.-> PODS[Application pods]
+    ARGO[Argo CD] --> ING[Application Ingress]
+    ING --> LBC
+    LBC --> ALB[Application Load Balancer]
+    ALB --> PODS[Application pods]
 ```
 
 Application exposure is managed by the deployment workflow through the AWS Load Balancer Controller and Route 53.
 
 ## Persistent and disposable resources
 
-| Resource                       | Management                   | Lifecycle                    |
-| ------------------------------ | ---------------------------- | ---------------------------- |
-| Controller IAM policy          | Terraform                    | Persistent                   |
-| GitHub infrastructure IAM role | Terraform                    | Persistent                   |
-| EKS OIDC provider              | eksctl                       | Disposable                   |
-| Controller IAM role            | eksctl / CloudFormation      | Disposable                   |
-| Kubernetes ServiceAccount      | eksctl                       | Disposable                   |
-| Controller deployment          | Helm                         | Disposable                   |
-| Kubernetes RBAC and CRDs       | Helm                         | Disposable with cluster      |
-| Application Load Balancer      | AWS Load Balancer Controller | Disposable, future milestone |
+| Resource                       | Management                   | Lifecycle               |
+| ------------------------------ | ---------------------------- | ----------------------- |
+| Controller IAM policy          | Terraform                    | Persistent              |
+| GitHub infrastructure IAM role | Terraform                    | Persistent              |
+| EKS OIDC provider              | eksctl                       | Disposable              |
+| Controller IAM role            | eksctl / CloudFormation      | Disposable              |
+| Kubernetes ServiceAccount      | eksctl                       | Disposable              |
+| Controller deployment          | Helm                         | Disposable              |
+| Kubernetes RBAC and CRDs       | Helm                         | Disposable with cluster |
+| Application Load Balancer      | AWS Load Balancer Controller | Disposable              |
 
 The persistent IAM policy is reused across environment provisioning cycles. Each EKS cluster receives its own OIDC provider and dedicated controller IAM role.
 
@@ -398,7 +398,7 @@ The intended destruction sequence is:
 4. Destroy the EKS environment.
 5. Verify infrastructure and IAM cleanup.
 
-Application teardown is implemented in the destruction workflow. End-to-end validation of the current modular lifecycle remains pending.
+Application teardown is implemented in the destruction workflow. End-to-end validation of the current modular lifecycle has completed successfully.
 
 ## Post-destruction verification
 

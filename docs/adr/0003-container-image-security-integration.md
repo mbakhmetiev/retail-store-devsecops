@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — full manual build-and-scan execution validated.
+Accepted — application CI and release publishing integration validated.
 
 ## Context
 
@@ -20,8 +20,18 @@ Integrate Trivy image scanning into the existing application CI job immediately 
 
 ## Consequences
 
-The build and scanner share the Docker daemon, avoiding image transfers and duplicate builds. The composite action can be reused in future ECR publishing workflows. Scanning increases application CI duration; findings do not block builds at this stage. Docker socket access is privileged and must remain confined to trusted execution environments. Future publishing must push the scanned image rather than rebuild it. SHA tags identify source revisions but are not immutable image digests.
+The build and scanner share the Docker daemon, avoiding image transfers and duplicate builds. The composite action is reused by application CI and ECR publishing workflows. Scanning increases application CI duration; findings do not block builds at this stage. Docker socket access is privileged and must remain confined to trusted execution environments. The publishing workflow pushes the same locally built image that was assessed, without rebuilding. SHA tags identify source revisions but are not immutable image digests.
 
 ## Validation
 
-GitHub Actions run 46725932503 completed successfully in 11m04s. Six images and twelve reports were verified. All seven PR checks passed; affected application-code scanning remains to be exercised. Local builds were blocked by TLS trust issues and were not required for CI validation.
+Manual application CI, application-code pull requests and
+automatic release publishing have completed successfully.
+
+Container vulnerability reports and CycloneDX SBOMs are generated
+before publication of the six application and load-generator images.
+
+Security findings remain nonblocking. Successful execution does not
+establish complete scanner coverage or absence of vulnerabilities.
+
+See the [security engineering guides](../security/README.md)
+and [architecture acceptance report](../validation/e2e-acceptance.md).

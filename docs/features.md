@@ -1,6 +1,16 @@
 # Retail Store Sample Application - Features
 
-The sample application offers several features outside of its functionality a retail store.
+This document describes retained upstream application capabilities
+and project-specific UI behaviour.
+
+Optional features are not necessarily enabled in the AWS lab.
+The default deployment and core shopping workflow have been
+validated; optional search and AI integrations are outside
+the current acceptance scope.
+
+See the [architecture acceptance report](validation/e2e-acceptance.md).
+
+The sample application offers several features beyond its core retail functionality.
 
 ### Theming
 

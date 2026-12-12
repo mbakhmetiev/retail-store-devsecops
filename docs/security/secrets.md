@@ -1,5 +1,9 @@
 # Secrets Scanning with Gitleaks
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/workflows/secrets.yml`](../../.github/workflows/secrets.yml). The repository configuration is the source of truth.
+
 ## Purpose
 
 Secrets scanning identifies potentially exposed credentials in source code, configuration and version control history. Unlike SAST, which examines insecure code patterns, or SCA, which identifies vulnerable dependencies, secrets scanning focuses on sensitive values that could enable unauthorized access.
@@ -22,7 +26,7 @@ The example scans Git history reachable from fetched references. It does not sca
 
 ## GitHub Actions integration
 
-Create `.github/workflows/secrets.yml`. This example runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are example version choices, not claims of latest releases. Review supported versions and consider immutable image digests and action commit SHAs for production.
+The project implements `.github/workflows/secrets.yml`. This example runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are example version choices, not claims of latest releases. Review supported versions and consider immutable image digests and action commit SHAs for production.
 
 ```yaml
 name: Secrets

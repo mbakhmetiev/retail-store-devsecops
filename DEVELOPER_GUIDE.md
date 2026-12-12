@@ -126,7 +126,12 @@ bash scripts/e2e.sh "https://${APP_DOMAIN}"
 
 See [E2E tests](src/e2e/README.md) for additional options.
 
-AWS endpoint-based E2E validation remains pending.
+AWS endpoint-based E2E validation has completed successfully:
+14 tests passed, none failed and six optional search tests were
+pending because search functionality was disabled.
+
+See the [architecture acceptance report](docs/validation/e2e-acceptance.md)
+for the validation scope and limitations.
 
 ## Contribution workflow
 

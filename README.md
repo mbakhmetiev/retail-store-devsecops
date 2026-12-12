@@ -2,13 +2,19 @@
 
 # AWS Security Lab
 
-A disposable cloud-native environment for practical DevSecOps,
-cloud security, workload protection and runtime security experimentation.
+A reproducible AWS security engineering lab for practical DevSecOps,
+cloud security, observability, Kubernetes workload protection,
+runtime security and detection engineering.
+
+The project provides a validated CI/CD and GitOps foundation with
+automated application delivery, immutable container artifacts,
+on-demand infrastructure provisioning and complete decommissioning.
 
 Based on the [AWS Retail Store Sample App](https://github.com/aws-containers/retail-store-sample-app),
-the upstream repository has been streamlined to retain the application
-engineering and deployment capabilities relevant to AWS, while preserving
-a foundation for future development.
+it retains upstream application engineering capabilities while extending
+the platform for security experimentation.
+
+**Reuse application engineering. Build security engineering.**
 
 ## Architecture
 
@@ -29,19 +35,44 @@ flowchart TD
     ALB --> EKS
 ```
 
-The infrastructure is divided into two independent lifecycles:
+The infrastructure is organized into three resource lifecycles:
 
-| Persistent foundation      | Disposable environment                   |
-| -------------------------- | ---------------------------------------- |
-| S3 Terraform state         | VPC and networking                       |
-| GitHub OIDC provider       | Amazon EKS                               |
-| AWS IAM roles and policies | EC2 worker nodes                         |
-| Private ECR repositories   | Argo CD                                  |
-| Route 53 hosted zone       | AWS Load Balancer Controller             |
-| ACM certificate            | Application workloads and databases      |
-|                            | Application Load Balancer and DNS record |
+| External prerequisites | Bootstrap foundation       | Disposable environment                   |
+| ---------------------- | -------------------------- | ---------------------------------------- |
+| AWS account            | S3 Terraform state backend | VPC and networking                       |
+| GitHub repository      | GitHub OIDC provider       | Amazon EKS and EC2                       |
+| Route 53 hosted zone   | IAM roles and policies     | Argo CD and ALB Controller               |
+| ACM certificate        | Private ECR repositories   | Application workloads and databases      |
+|                        |                            | Application load balancer and DNS record |
+
+The bootstrap foundation survives routine environment destruction
+but can be removed through full decommissioning. External prerequisites
+remain outside the project-managed infrastructure lifecycle.
 
 ![Retail Store Application](./docs/images/screenshot.png)
+
+## Engineering capabilities
+
+| Capability                                              | Status                          |
+| ------------------------------------------------------- | ------------------------------- |
+| Automated CI and pull request validation                | Validated                       |
+| Continuous application delivery                         | Validated                       |
+| Modular GitHub Actions workflows                        | Validated                       |
+| Terraform and eksctl infrastructure provisioning        | Validated                       |
+| AWS identity federation through OIDC                    | Validated                       |
+| Immutable container artifacts and release promotion     | Validated                       |
+| Declarative GitOps deployment and application updates   | Validated                       |
+| GitOps rollback and release restoration                 | Validated                       |
+| Automated application and end-to-end testing            | Validated                       |
+| Disposable environment lifecycle                        | Validated                       |
+| Complete AWS decommissioning                            | Validated                       |
+| IaC, secrets, SAST, SCA and container security scanning | Implemented; report-only        |
+| CycloneDX SBOM generation                               | Validated                       |
+| Automatic GitOps drift correction                       | Configured; validation deferred |
+| Reconstruction after full decommissioning               | Validation deferred             |
+
+See the [architecture acceptance report](docs/validation/e2e-acceptance.md)
+for validation procedures, results and limitations.
 
 ## Prerequisites
 
@@ -65,9 +96,9 @@ gh auth status
 For application development and testing, see the
 [Developer guide](DEVELOPER_GUIDE.md).
 
-## Initial setup
+## Bootstrap
 
-Complete this section once for each AWS and GitHub environment.
+Complete this section for a new environment or after full decommissioning.
 
 ### Configure the environment
 
@@ -208,6 +239,30 @@ Do not run `terraform destroy` for routine environment teardown.
 
 AWS charges may apply to persistent resources even when EKS is absent.
 
+## Decommission
+
+For complete project removal, first destroy the disposable environment
+and verify that no dependent application infrastructure remains.
+
+The bootstrap decommissioning procedure removes:
+
+- All project ECR repositories and container images.
+- Project IAM roles and policies.
+- The GitHub OIDC provider, provided it has no external dependencies.
+- All Terraform state versions, lock history and the S3 backend.
+
+Follow the [complete decommissioning procedure](docs/deployment/bootstrap.md)
+for the required safety checks and destruction order.
+
+The existing Route 53 hosted zone, ACM certificate and unrelated AWS
+resources must be preserved.
+
+Full decommissioning permanently removes existing release images and
+rollback artifacts. Run Bootstrap and publish application images again
+before the next deployment.
+
+Do not use full decommissioning for routine environment destruction.
+
 ## Continuous application delivery
 
 Pull requests trigger application builds, tests, container validation
@@ -231,7 +286,8 @@ Security scans are currently report-only.
 - OpenTelemetry Collector and distributed tracing.
 - Observability dashboards.
 - Cloud security posture and workload protection.
-- Runtime detection, security telemetry and incident response scenarios.
+- Kubernetes runtime protection and eBPF-based security telemetry.
+- Security detection engineering, investigation and incident response.
 
 Existing application metrics and OpenTelemetry instrumentation are
 preserved for future integration.
@@ -256,8 +312,9 @@ preserved for future integration.
 - [Image publishing](docs/deployment/image-publishing.md)
 - [AWS Load Balancer Controller](docs/deployment/aws-load-balancer-controller.md)
 - [Developer guide](DEVELOPER_GUIDE.md)
+- [Architecture acceptance report](docs/validation/e2e-acceptance.md)
 - [Architecture decisions](docs/adr/)
-- [Security engineering guides](docs/security/)
+- [Security engineering guides](docs/security/README.md)
 - [Original upstream documentation](docs/upstream/README.md) (historical reference)
 
 ## License

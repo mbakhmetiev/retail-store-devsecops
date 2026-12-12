@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-The project provisions persistent bootstrap resources and disposable application infrastructure using Terraform.
+The project uses Terraform for bootstrap resources and eksctl with GitHub Actions for disposable application infrastructure.
 
 Initially, the GitHub Actions OIDC provider and private Amazon ECR repositories were managed by a single Terraform root module and remote state. Although functional, this arrangement coupled resources with different lifecycles and increased the blast radius of destructive operations.
 
@@ -16,11 +16,11 @@ The GitHub OIDC provider is an account-level identity resource that may be share
 
 Separate Terraform root modules and remote states according to resource lifecycle and destruction blast radius.
 
-| Root module                          | Responsibility                                                     | Lifecycle             |
-| ------------------------------------ | ------------------------------------------------------------------ | --------------------- |
-| `terraform/bootstrap/identity`       | GitHub OIDC provider and planned publishing IAM roles and policies | Long-lived            |
-| `terraform/bootstrap/registry`       | Private ECR repositories and future retention policies             | Independently managed |
-| Application infrastructure (planned) | VPC, EKS and associated application infrastructure                 | Disposable            |
+| Root module                         | Responsibility                                                             | Lifecycle             |
+| ----------------------------------- | -------------------------------------------------------------------------- | --------------------- |
+| `terraform/bootstrap/identity`      | GitHub OIDC provider, publishing and infrastructure IAM roles and policies | Long-lived            |
+| `terraform/bootstrap/registry`      | Private ECR repositories                                                   | Independently managed |
+| Application infrastructure (eksctl) | VPC, EKS and associated application infrastructure                         | Disposable            |
 
 Use a shared, versioned S3 backend bucket with independent state keys for each root module. Retain encryption and native S3 state locking.
 
@@ -51,4 +51,38 @@ The existing OIDC provider and six ECR repositories were migrated using Terrafor
 
 Both destination root modules returned zero-change plans after migration. The original state contained no managed resources before retirement. No AWS resources were recreated or deleted during the migration.
 
-Detailed bootstrap initialization and operational procedures will be maintained in `docs/deployment/bootstrap.md`.
+Bootstrap initialization and operational procedures are maintained in [the bootstrap runbook](../deployment/bootstrap.md).
+
+## Subsequent decision: complete decommissioning
+
+The original lifecycle safeguards described above have been
+superseded by the requirement for complete project decommissioning.
+
+The implemented ECR configuration uses `force_delete = true`.
+The project-owned GitHub OIDC provider can also be destroyed
+after verifying that no other IAM roles depend on it.
+
+The bootstrap foundation remains persistent during routine
+application environment destruction, but is not permanent.
+
+Complete decommissioning follows this order:
+
+1. Destroy the disposable application environment.
+2. Destroy the Terraform registry resources.
+3. Destroy the Terraform identity resources.
+4. Verify that both Terraform states are empty.
+5. Remove all state versions and delete markers.
+6. Delete the dedicated S3 state bucket.
+
+The existing Route 53 hosted zone and ACM certificate are
+external prerequisites and remain outside project ownership.
+
+Complete decommissioning has been validated. Reconstruction
+after full decommissioning remains to be validated.
+
+Deleting ECR repositories removes previously published releases
+and rollback artifacts. The next deployment requires bootstrap
+reconstruction and publication of a complete application release.
+
+See the [bootstrap runbook](../deployment/bootstrap.md) and
+[architecture acceptance report](../validation/e2e-acceptance.md).

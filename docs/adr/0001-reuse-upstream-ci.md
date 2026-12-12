@@ -1,12 +1,12 @@
 # ADR-0001: Reuse Upstream Application and CI Mechanisms
 
-| Attribute | Value |
-|---|---|
-| Status | Accepted |
-| Date | 2026-11-28 |
+| Attribute            | Value                              |
+| -------------------- | ---------------------------------- |
+| Status               | Accepted                           |
+| Date                 | 2026-11-28                         |
 | Application baseline | AWS Retail Store Sample App v1.6.3 |
-| Baseline commit | `d7a380b` |
-| Validation | Pending |
+| Baseline commit      | `d7a380b`                          |
+| Validation           | Completed                          |
 
 ## Context
 

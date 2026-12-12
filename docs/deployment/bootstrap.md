@@ -31,7 +31,17 @@ flowchart TD
 
 Keeping identity and registry state separate allows registry maintenance without recreating the federation configuration. Both modules use the same repository naming inputs; identity constructs repository ARNs without reading registry remote state. Keep those inputs consistent.
 
+The bootstrap foundation is persistent between normal deployment
+cycles but fully removable through intentional decommissioning.
+
 ## 2. Prerequisites
+
+- An existing public Route 53 hosted zone.
+- An issued ACM certificate covering the application hostname in
+  the EKS region.
+
+The hosted zone and certificate are external prerequisites and
+must survive full project decommissioning.
 
 - An AWS account and an authenticated AWS CLI session with permissions to manage the bootstrap S3, IAM and ECR resources.
 - Terraform >= 1.10 (native S3 locking); the AWS provider constraint is `~> 5.0`. The implementation was validated with AWS provider 5.100.0.
@@ -204,7 +214,7 @@ The infrastructure role has Terraform-managed permissions for the disposable AWS
 
 ### Registry resources
 
-The registry module creates `retail-store-sample-{component}` repositories for cart, catalog, checkout, orders, ui and load-generator. Each uses immutable image tags, AES256 encryption, scan on push and `force_delete = false`. Scan on push is complementary to CI image scanning; the registry scanning mode and coverage depend on the account configuration.
+The registry module creates `retail-store-sample-{component}` repositories for cart, catalog, checkout, orders, ui and load-generator. Each uses immutable image tags, AES256 encryption, scan on push and `force_delete = true`. Scan on push is complementary to CI image scanning; the registry scanning mode and coverage depend on the account configuration.
 
 ## 7. Validate AWS resources
 
@@ -288,7 +298,9 @@ ECR authentication successfully validated
 Logging out of registry ...
 ```
 
-The successful [validation run 47359163200](https://github.com/mbakhmetiev/retail-store-devsecops/actions/runs/47359163200) on 2026-12-04 completed in 14 seconds. Both matrix jobs passed: ECR (9 seconds) and Infrastructure (6 seconds). The logs confirmed the expected assumed role ARNs and successful ECR authentication. The empty environment value preserved the ECR branch-based trust relationship in this run. Infrastructure federation succeeded without attached permissions policies.
+Positive OIDC federation has been validated for both IAM roles,
+including the expected STS identity and private ECR authentication.
+Negative authorization tests remain deferred.
 
 ## 10. Troubleshooting
 
@@ -330,19 +342,235 @@ During implementation, a GitHub outage delayed PR checks; they eventually execut
 
 ## 11. Maintenance and teardown
 
-Routine application teardown must not destroy the bootstrap resources. Keep the S3 backend, federation and registry available for future deployment cycles. ECR image storage can incur charges even when the application is not deployed; review unused images and retention needs separately.
+### Routine environment destruction
 
-For intentional full decommissioning, first stop publishing and destroy dependent application infrastructure using its own lifecycle procedure. Review image retention and remove unneeded images before destroying nonempty ECR repositories. Review a registry destroy plan separately from identity. Before destroying the shared OIDC provider, verify that no other role depends on it. Remove stale GitHub variables only when no longer needed. Back up state securely and retire the versioned S3 backend last, after all dependent states are no longer required. Never delete state objects as a substitute for destroying resources.
+Use the Destroy Environment workflow to remove the disposable
+application environment. Retain the bootstrap foundation for
+subsequent deployment cycles.
 
-## 12. Validation scope and next stage
+ECR image storage and S3 state storage may incur charges even
+when the application is not deployed.
 
-The bootstrap implementation is complete. State separation, resource configuration, GitHub variable updates, positive OIDC federation and private ECR login were validated. The earlier combined-state migration was a one-time development operation and is not required for fresh installations. For existing combined states, use a separately reviewed migration procedure with backups, imports and no-change plans before removing old state associations.
+### Complete decommissioning
 
-Remaining validation and hardening:
+Full decommissioning permanently removes project-owned AWS
+resources, including published images and Terraform state history.
 
-- Private ECR publishing has succeeded; see [image publishing](image-publishing.md) for the publishing procedure and immutable-tag recovery limitations.
-- Negative OIDC trust tests and concurrent S3 lock contention: not yet exercised.
-- Review main branch protection, privileged workflow triggers and full-SHA action pinning before relying on automated publishing in a higher-trust environment. Neither exact subject is a workflow-specific authorization boundary. Negative environment authorization tests remain pending.
-- Security scans currently include report-only checks; successful CI execution does not imply absence of vulnerabilities or secrets.
+Preserve the external Route 53 hosted zone, ACM certificate and
+unrelated AWS resources.
 
-Disposable infrastructure provisioning and destruction are implemented through GitHub Actions. See [EKS provisioning](eks-provisioning.md).
+#### 1. Destroy the application environment
+
+Follow the [EKS destruction procedure](eks-provisioning.md).
+Independently verify that dependent application infrastructure
+has been removed.
+
+Stop application delivery and prevent new deployment or publishing
+runs during decommissioning.
+
+From the repository root:
+
+```bash
+source .env
+
+gh run list --repo "$GITHUB_REPOSITORY" --status queued
+gh run list --repo "$GITHUB_REPOSITORY" --status in_progress
+
+aws sts get-caller-identity
+```
+
+Resolve active or queued operations before proceeding.
+
+#### 2. Review resource ownership and destruction plans
+
+```bash
+aws iam list-roles \
+  --query "Roles[?contains(to_string(AssumeRolePolicyDocument), 'token.actions.githubusercontent.com')].RoleName"
+
+terraform -chdir=terraform/bootstrap/registry state list
+terraform -chdir=terraform/bootstrap/identity state list
+
+terraform -chdir=terraform/bootstrap/registry plan -destroy
+terraform -chdir=terraform/bootstrap/identity plan -destroy
+```
+
+Verify that the GitHub OIDC provider has no external dependencies.
+If it is shared, stop and establish a separate ownership and
+retention procedure before continuing.
+
+Review the registry contents and retain any images or reports
+required for future investigations.
+
+#### 3. Destroy registry and identity resources
+
+```bash
+terraform -chdir=terraform/bootstrap/registry destroy
+```
+
+The configured `force_delete = true` permits deletion of nonempty
+ECR repositories. All stored images and rollback artifacts are
+permanently removed.
+
+After registry destruction succeeds:
+
+```bash
+terraform -chdir=terraform/bootstrap/identity destroy
+```
+
+Review each destruction plan and approve interactively.
+
+#### 4. Verify Terraform-managed resource removal
+
+```bash
+terraform -chdir=terraform/bootstrap/registry state list
+terraform -chdir=terraform/bootstrap/identity state list
+
+aws ecr describe-repositories --region "$AWS_REGION"
+
+aws iam list-roles \
+  --query "Roles[?starts_with(RoleName, 'retail-store-')].RoleName"
+
+aws iam list-policies --scope Local \
+  --query "Policies[?starts_with(PolicyName, 'retail-store-')].PolicyName"
+
+aws iam list-open-id-connect-providers
+```
+
+Both Terraform states must be empty. Confirm that the specific
+project repositories, roles, policies and owned OIDC provider
+have been removed. Do not delete unrelated resources.
+
+#### 5. Retire the versioned S3 backend
+
+Perform this step only after all dependent Terraform resources
+have been destroyed.
+
+Retain a securely stored state backup if required by your
+retention policy. Never publish Terraform state or saved plans.
+
+Verify bucket ownership and inspect all object versions:
+
+```bash
+aws s3api head-bucket \
+  --bucket "$TF_STATE_BUCKET" \
+  --expected-bucket-owner \
+    "$(aws sts get-caller-identity --query Account --output text)"
+
+aws s3api list-object-versions \
+  --bucket "$TF_STATE_BUCKET" \
+  --query '{Versions:Versions[].Key,DeleteMarkers:DeleteMarkers[].Key}'
+```
+
+Confirm that the bucket is dedicated to this project and contains
+only state and lock objects that can be permanently removed.
+
+The following procedure supports a dedicated lab bucket with
+up to 1,000 combined object versions and delete markers.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+
+  manifest=$(mktemp)
+  trap 'rm -f "$manifest"' EXIT
+
+  account=$(aws sts get-caller-identity --query Account --output text)
+
+  aws s3api list-object-versions \
+    --bucket "$TF_STATE_BUCKET" \
+    --expected-bucket-owner "$account" \
+    --output json |
+    jq '{
+      Objects: (
+        ((.Versions // []) + (.DeleteMarkers // []))
+        | map({Key, VersionId})
+      ),
+      Quiet: true
+    }' > "$manifest"
+
+  count=$(jq '.Objects | length' "$manifest")
+
+  jq '[.Objects[].Key] | unique' "$manifest"
+  printf 'Object versions and delete markers: %s\n' "$count"
+
+  if (( count > 1000 )); then
+    echo "More than 1000 entries: use reviewed batched deletion."
+    exit 1
+  fi
+
+  read -r -p "Permanently remove this state history? Type yes: " confirm
+  [[ "$confirm" == yes ]]
+
+  if (( count > 0 )); then
+    aws s3api delete-objects \
+      --bucket "$TF_STATE_BUCKET" \
+      --expected-bucket-owner "$account" \
+      --delete "file://${manifest}" \
+      --output json |
+      jq -se '[.[] | .Errors[]?] | length == 0'
+  fi
+
+  aws s3api list-object-versions \
+    --bucket "$TF_STATE_BUCKET" \
+    --expected-bucket-owner "$account" \
+    --output json |
+    jq -e '((.Versions // []) | length) == 0 and
+           ((.DeleteMarkers // []) | length) == 0'
+
+  aws s3api delete-bucket \
+    --bucket "$TF_STATE_BUCKET" \
+    --expected-bucket-owner "$account" \
+    --region "$AWS_REGION"
+)
+```
+
+#### 6. Verify final decommissioning
+
+```bash
+aws s3api list-buckets \
+  --query "Buckets[?Name=='${TF_STATE_BUCKET}'].Name"
+
+aws route53 get-hosted-zone \
+  --id "$ROUTE53_HOSTED_ZONE_ID" \
+  --query 'HostedZone.Name'
+
+aws acm describe-certificate \
+  --region "$AWS_REGION" \
+  --certificate-arn "$ACM_CERTIFICATE_ARN" \
+  --query 'Certificate.{Domain:DomainName,Status:Status}'
+```
+
+The state bucket must be absent. The hosted zone and certificate
+must remain available.
+
+GitHub configuration variables may remain after AWS destruction.
+They are refreshed by the configuration script during the next
+bootstrap. Do not dispatch AWS workflows while the foundation
+is absent.
+
+### Reconstruction
+
+To recreate the foundation, repeat the bootstrap procedure,
+initialize the remote backend, provision identity and registry
+resources, synchronize GitHub configuration and validate federation.
+
+Publish a complete new application release before deploying EKS.
+Previous release tags in Git may reference images that no longer
+exist in ECR.
+
+## 12. Validation scope and limitations
+
+Bootstrap provisioning, positive OIDC federation, image publishing,
+routine environment destruction and complete decommissioning
+have been validated.
+
+The consolidated backend deletion example includes additional
+ownership and failure checks beyond the original validated procedure.
+
+Reconstruction after complete decommissioning, negative OIDC
+authorization tests and concurrent S3 lock contention remain
+deferred.
+
+See the [architecture acceptance report](../validation/e2e-acceptance.md)
+for detailed validation results and limitations.

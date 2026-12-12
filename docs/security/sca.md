@@ -1,5 +1,9 @@
 # Software Composition Analysis (SCA) with Trivy
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/workflows/sca.yml`](../../.github/workflows/sca.yml). The repository configuration is the source of truth.
+
 ## Purpose
 
 SCA inventories third-party dependencies and matches discovered package names and versions against vulnerability intelligence. It helps identify known security issues in direct and transitive dependencies before software is packaged and deployed.
@@ -22,7 +26,7 @@ The example scans the repository root (`.`) with vulnerability scanning enabled.
 
 ## GitHub Actions integration
 
-Create `.github/workflows/sca.yml`. The workflow runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are illustrative pinned-version choices, not claims of latest releases; review supported versions and pin immutable digests or commit SHAs where required.
+The project implements `.github/workflows/sca.yml`. The workflow runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are illustrative pinned-version choices, not claims of latest releases; review supported versions and pin immutable digests or commit SHAs where required.
 
 ```yaml
 name: SCA

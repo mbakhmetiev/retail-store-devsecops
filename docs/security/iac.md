@@ -1,5 +1,9 @@
 # Practical DevSecOps — Infrastructure as Code Security with Checkov
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/workflows/iac.yml`](../../.github/workflows/iac.yml). The repository configuration is the source of truth.
+
 ## 1. Overview
 
 Infrastructure as Code (IaC) security scanning identifies insecure configuration before infrastructure is provisioned. Unlike SAST, which analyzes application code, or SCA, which identifies vulnerable dependencies, IaC scanning evaluates infrastructure definitions against security policies.
@@ -22,7 +26,7 @@ These are examples of policy categories, not guarantees that every policy exists
 
 ## 3. GitHub Actions integration
 
-Create `.github/workflows/iac.yml`:
+The project implements `.github/workflows/iac.yml`:
 
 ```yaml
 name: IaC Security

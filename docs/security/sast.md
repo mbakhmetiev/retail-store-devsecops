@@ -1,5 +1,9 @@
 # Static Application Security Testing (SAST) with Semgrep
 
+Part of the [DevSecOps security engineering guides](README.md).
+
+The implemented configuration is maintained in [`.github/workflows/sast.yml`](../../.github/workflows/sast.yml). The repository configuration is the source of truth.
+
 ## Purpose
 
 SAST examines source code without executing the application. It detects potentially insecure patterns, including injection, unsafe file handling, cryptographic misuse and missing security controls. Rules may use syntax matching and data-flow analysis to identify how untrusted input reaches sensitive operations.
@@ -28,7 +32,7 @@ Semgrep OSS is a useful starting point because it supports multiple languages, c
 
 ## GitHub Actions integration
 
-Create `.github/workflows/sast.yml`. The workflow runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are illustrative pinned-version choices, not claims of latest releases; review supported versions and pin immutable digests or commit SHAs where required.
+The project implements `.github/workflows/sast.yml`. The workflow runs on pull requests targeting `main` and on manual dispatch. The scanner version and action tags are illustrative pinned-version choices, not claims of latest releases; review supported versions and pin immutable digests or commit SHAs where required.
 
 ```yaml
 name: SAST

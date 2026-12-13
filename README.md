@@ -1,22 +1,44 @@
 ![Banner](./docs/images/Cyber-Office-AWS-to-Cloud-Security.png)
 
-# AWS Security Lab
+# Disposable Cloud Infrastructure for Security Engineering
 
-A reproducible AWS security engineering lab for practical DevSecOps,
-cloud security, observability, Kubernetes workload protection,
-runtime security and detection engineering.
+**Production-like workloads. Automated lifecycle. Vendor-agnostic security integration.**
 
-The project provides a validated CI/CD and GitOps foundation with
-automated application delivery, immutable container artifacts,
-on-demand infrastructure provisioning and complete decommissioning.
+Ever needed a realistic, disposable cloud environment to demonstrate a security platform, validate a security use case or develop a new detection capability?
 
-Based on the [AWS Retail Store Sample App](https://github.com/aws-containers/retail-store-sample-app),
-it retains upstream application engineering capabilities while extending
-the platform for security experimentation.
+This project provides a complete, production-like microservices retail application on AWS, backed by an automated DevSecOps and GitOps delivery architecture.
+
+Designed for security architects, engineers and solution consultants, it provides a reusable infrastructure foundation for security demonstrations, proofs of concept, technical enablement and experimentation.
+
+**Deploy. Integrate. Experiment. Destroy.**
+
+## High-level overview
+
+![Disposable Cloud Infrastructure for Security Engineering](./docs/images/security-engineering-overview.png)
+
+The project implements the reusable infrastructure foundation. External security platforms such as CNAPP, SIEM and XDR can be integrated to address specific security use cases.
+
+External security platform integrations are not included in the current implementation.
+
+## Security use cases
+
+| Domain        | Example use cases                                                             |
+| ------------- | ----------------------------------------------------------------------------- |
+| CNAPP         | Cloud posture, identity security, Kubernetes security and workload protection |
+| SIEM          | Telemetry ingestion, security analytics and detection engineering             |
+| XDR           | Workload monitoring, investigation and incident response                      |
+| DevSecOps     | Application, infrastructure and software supply chain security                |
+| Observability | Metrics, logs and distributed tracing                                         |
+
+## Application
+
+Based on the [AWS Retail Store Sample App](https://github.com/aws-containers/retail-store-sample-app), the environment provides a functional e-commerce application with five microservices, multiple programming languages, databases, caching and asynchronous messaging.
+
+![Retail Store Application](./docs/images/screenshot.png)
 
 **Reuse application engineering. Build security engineering.**
 
-## Architecture
+## Technical architecture
 
 ```mermaid
 flowchart TD
@@ -28,130 +50,86 @@ flowchart TD
     RELEASE --> ARGO[Argo CD]
     ARGO --> EKS[Amazon EKS]
     ECR --> EKS
-    TF[Terraform] --> FOUNDATION[Persistent AWS Foundation]
+    TF[Terraform] --> FOUNDATION[AWS Bootstrap Foundation]
     FOUNDATION --> ECR
     GH[GitHub Actions] --> EKS
     USER[Application Users] --> ALB[Application Load Balancer]
     ALB --> EKS
 ```
 
-The infrastructure is organized into three resource lifecycles:
+### Infrastructure lifecycle
 
-| External prerequisites | Bootstrap foundation       | Disposable environment                   |
-| ---------------------- | -------------------------- | ---------------------------------------- |
-| AWS account            | S3 Terraform state backend | VPC and networking                       |
-| GitHub repository      | GitHub OIDC provider       | Amazon EKS and EC2                       |
-| Route 53 hosted zone   | IAM roles and policies     | Argo CD and ALB Controller               |
-| ACM certificate        | Private ECR repositories   | Application workloads and databases      |
-|                        |                            | Application load balancer and DNS record |
+| External prerequisites | Bootstrap foundation     | Disposable environment              |
+| ---------------------- | ------------------------ | ----------------------------------- |
+| AWS account            | S3 Terraform backend     | VPC and networking                  |
+| GitHub repository      | GitHub OIDC provider     | Amazon EKS and EC2                  |
+| Route 53 hosted zone   | IAM roles and policies   | Argo CD and ALB Controller          |
+| ACM certificate        | Private ECR repositories | Application workloads and databases |
+|                        |                          | Load balancer and application DNS   |
 
-The bootstrap foundation survives routine environment destruction
-but can be removed through full decommissioning. External prerequisites
-remain outside the project-managed infrastructure lifecycle.
+The bootstrap foundation survives routine environment destruction, allowing repeated deployments without rebuilding the delivery infrastructure.
 
-![Retail Store Application](./docs/images/screenshot.png)
+Full decommissioning removes project-managed AWS resources while preserving external prerequisites.
 
 ## Engineering capabilities
 
-| Capability                                              | Status                          |
-| ------------------------------------------------------- | ------------------------------- |
-| Automated CI and pull request validation                | Validated                       |
-| Continuous application delivery                         | Validated                       |
-| Modular GitHub Actions workflows                        | Validated                       |
-| Terraform and eksctl infrastructure provisioning        | Validated                       |
-| AWS identity federation through OIDC                    | Validated                       |
-| Immutable container artifacts and release promotion     | Validated                       |
-| Declarative GitOps deployment and application updates   | Validated                       |
-| GitOps rollback and release restoration                 | Validated                       |
-| Automated application and end-to-end testing            | Validated                       |
-| Disposable environment lifecycle                        | Validated                       |
-| Complete AWS decommissioning                            | Validated                       |
-| IaC, secrets, SAST, SCA and container security scanning | Implemented; report-only        |
-| CycloneDX SBOM generation                               | Validated                       |
-| Automatic GitOps drift correction                       | Configured; validation deferred |
-| Reconstruction after full decommissioning               | Validation deferred             |
+- **CI/CD:** automated pull request validation, application builds, testing and image publishing.
+- **GitOps:** declarative application delivery, release promotion, rollback and restoration through Argo CD.
+- **Infrastructure as Code:** Terraform and eksctl with modular GitHub Actions workflows.
+- **Identity security:** short-lived AWS credentials through GitHub OIDC federation.
+- **Software supply chain:** immutable container image tags, vulnerability scanning and CycloneDX SBOM generation.
+- **Infrastructure lifecycle:** automated deployment, verification, destruction and complete decommissioning.
 
-See the [architecture acceptance report](docs/validation/e2e-acceptance.md)
-for validation procedures, results and limitations.
+Validation results and implementation limitations are documented in the [end-to-end acceptance report](docs/validation/e2e-acceptance.md).
 
-## Prerequisites
+## Integrated security controls
 
-- AWS account with permissions to provision the persistent foundation.
+| Security domain                     | Tool      |
+| ----------------------------------- | --------- |
+| Infrastructure as Code security     | Checkov   |
+| Secrets detection                   | Gitleaks  |
+| Static application security testing | Semgrep   |
+| Software composition analysis       | Trivy     |
+| Container image security            | Trivy     |
+| Software Bill of Materials          | CycloneDX |
+
+Security scanning is currently implemented in report-only mode.
+
+See the [security engineering documentation](docs/security/README.md) for implementation details and coverage limitations.
+
+## Getting started
+
+### Prerequisites
+
+- AWS account with appropriate provisioning permissions.
 - GitHub repository with Actions enabled and administrative access.
-- Existing public Route 53 hosted zone and ACM certificate covering
-  the application hostname in the EKS region.
-- AWS region `us-east-1` (currently supported bootstrap configuration).
+- Existing public Route 53 hosted zone and ACM certificate covering the application hostname in the EKS region.
+- AWS region `us-east-1`.
 - Git, Bash, GitHub CLI and mise.
 
+### 1. Configure
+
+Fork this repository and clone your fork.
+
 ```bash
-git clone https://github.com/mbakhmetiev/retail-store-devsecops.git
+git clone https://github.com/YOUR-OWNER/retail-store-devsecops.git
 cd retail-store-devsecops
 
 mise install awscli terraform jq
 
 aws sts get-caller-identity
 gh auth status
-```
 
-For application development and testing, see the
-[Developer guide](DEVELOPER_GUIDE.md).
-
-## Bootstrap
-
-Complete this section for a new environment or after full decommissioning.
-
-### Configure the environment
-
-```bash
 cp .env.example .env
 vi .env
 source .env
 ```
 
-Configure the AWS region, repository, Terraform backend, OIDC subjects,
-EKS configuration, ECR repositories, DNS hosted zone and ACM certificate.
+### 2. Bootstrap
 
-See the [AWS bootstrap runbook](docs/deployment/bootstrap.md) for
-configuration requirements and GitHub OIDC subject formats.
+Follow the [AWS bootstrap runbook](docs/deployment/bootstrap.md) to provision the Terraform backend, IAM resources and private ECR repositories.
 
-Set `TF_STATE_BUCKET` to `retail-store-tfstate-ACCOUNT_ID`, using your AWS account ID.
-
-Never commit `.env`, credentials, Terraform state or saved plans.
-
-When deploying from a fork, the Argo CD Application and AppProject
-automatically use the repository identified by `GITHUB_REPOSITORY`.
-
-Both GitOps manifests are rendered and validated before infrastructure
-provisioning. The AppProject permits only the deploying repository.
-No manual modification of the GitOps templates is required.
-
-### Provision the persistent foundation
-
-```bash
-bash scripts/bootstrap-state.sh
-
-terraform -chdir=terraform/bootstrap/identity init \
-  -backend-config="bucket=${TF_STATE_BUCKET}" \
-  -backend-config="region=${AWS_REGION}" \
-  -backend-config="key=${TF_STATE_KEY_IDENTITY}"
-
-terraform -chdir=terraform/bootstrap/registry init \
-  -backend-config="bucket=${TF_STATE_BUCKET}" \
-  -backend-config="region=${AWS_REGION}" \
-  -backend-config="key=${TF_STATE_KEY_REGISTRY}"
-```
-
-Review and apply each Terraform configuration:
-
-```bash
-terraform -chdir=terraform/bootstrap/identity plan
-terraform -chdir=terraform/bootstrap/identity apply
-
-terraform -chdir=terraform/bootstrap/registry plan
-terraform -chdir=terraform/bootstrap/registry apply
-```
-
-### Configure GitHub Actions
+Configure GitHub Actions using:
 
 ```bash
 bash scripts/configure-github.sh
@@ -160,141 +138,90 @@ gh workflow run validate-aws-oidc.yml \
   --repo "$GITHUB_REPOSITORY" --ref main
 ```
 
-Confirm successful OIDC federation before publishing or deploying.
+Confirm successful OIDC federation before proceeding.
 
-## Deploy
+The GitOps manifests automatically reference the deploying GitHub repository.
 
-All disposable AWS infrastructure operations are executed through
-GitHub Actions using temporary AWS credentials obtained through OIDC.
+Never commit credentials, private environment files, Terraform state or saved execution plans.
 
-Workflows can be dispatched from the GitHub Actions interface or
-from a local terminal using the commands below.
-
-```bash
-git switch main
-git pull --ff-only origin main
-source .env
-```
-
-### 1. Publish application images
-
-Required for the initial deployment if the release images have not
-already been published to ECR.
+### 3. Publish application images
 
 ```bash
 gh workflow run publish-build.yml \
   --repo "$GITHUB_REPOSITORY" --ref main
-
-gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
 ```
 
-Select the newly dispatched publishing run when prompted.
-Confirm successful completion before proceeding.
-
-### 2. Deploy the AWS environment
+### 4. Deploy
 
 ```bash
 gh workflow run deploy-environment.yml \
   --repo "$GITHUB_REPOSITORY" --ref main
-
-gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
 ```
 
-Select the deployment run and confirm successful completion.
+The workflow provisions the Kubernetes environment, installs platform components, deploys the application and configures HTTPS access.
 
-The workflow provisions EKS, installs Argo CD and the AWS Load
-Balancer Controller, deploys the application, configures DNS
-and verifies HTTPS connectivity.
-
-## Verify
+### 5. Verify
 
 ```bash
 gh workflow run verify-deployment.yml \
   --repo "$GITHUB_REPOSITORY" --ref main
+```
 
-gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
+Verify application connectivity:
 
+```bash
 curl -fsS -o /dev/null -w '%{http_code}\n' \
   "https://${APP_DOMAIN}/"
 ```
 
-Select the verification run when prompted.
-
 The application should return HTTP 200.
 
-## Destroy
+### 6. Integrate and experiment
+
+Onboard the environment to your security platform and explore your security use cases.
+
+### 7. Destroy
 
 ```bash
 gh workflow run destroy-environment.yml \
   --repo "$GITHUB_REPOSITORY" --ref main
+```
 
+The disposable environment is removed while the bootstrap foundation remains available for subsequent deployments.
+
+All workflows can also be dispatched through the GitHub Actions interface.
+
+Monitor each workflow and confirm successful completion before proceeding to the next operation:
+
+```bash
 gh run watch --repo "$GITHUB_REPOSITORY" --exit-status
 ```
 
-Select the destruction run and confirm successful completion.
+Select the corresponding workflow run when prompted.
 
-The workflow removes application DNS, Kubernetes workloads, the
-application load balancer, EKS and associated disposable infrastructure.
+### Complete decommissioning
 
-The persistent Terraform foundation, ECR images, hosted zone and
-ACM certificate are retained for subsequent deployments.
+To remove the bootstrap foundation, including ECR images, IAM resources and Terraform state, follow the [complete decommissioning procedure](docs/deployment/bootstrap.md).
 
-Do not run `terraform destroy` for routine environment teardown.
+Full decommissioning permanently removes existing release images and rollback artifacts. Bootstrap and image publishing must be completed again before the next deployment.
 
-AWS charges may apply to persistent resources even when EKS is absent.
+External prerequisites and unrelated AWS resources are preserved.
 
-## Decommission
-
-For complete project removal, first destroy the disposable environment
-and verify that no dependent application infrastructure remains.
-
-The bootstrap decommissioning procedure removes:
-
-- All project ECR repositories and container images.
-- Project IAM roles and policies.
-- The GitHub OIDC provider, provided it has no external dependencies.
-- All Terraform state versions, lock history and the S3 backend.
-
-Follow the [complete decommissioning procedure](docs/deployment/bootstrap.md)
-for the required safety checks and destruction order.
-
-The existing Route 53 hosted zone, ACM certificate and unrelated AWS
-resources must be preserved.
-
-Full decommissioning permanently removes existing release images and
-rollback artifacts. Run Bootstrap and publish application images again
-before the next deployment.
-
-Do not use full decommissioning for routine environment destruction.
+AWS charges may apply to retained resources.
 
 ## Continuous application delivery
 
-Pull requests trigger application builds, tests, container validation
-and security scanning.
+Pull requests trigger application validation and security scanning.
 
 Merging relevant application or build changes into `main` triggers:
 
-1. Container builds, vulnerability scanning and CycloneDX SBOM generation.
+1. Container builds, vulnerability scanning and SBOM generation.
 2. Publication of six AMD64 container images to private ECR.
-3. Release manifest promotion using immutable Git commit SHA tags.
-4. Argo CD application reconciliation when EKS is deployed.
+3. Release promotion using immutable Git commit SHA tags.
+4. Argo CD reconciliation when EKS is deployed.
 5. Application deployment verification.
 
-Application delivery does not provision a new EKS cluster.
-
-Security scans are currently report-only.
-
-## Future development
-
-- Centralized Prometheus metrics collection.
-- OpenTelemetry Collector and distributed tracing.
-- Observability dashboards.
-- Cloud security posture and workload protection.
-- Kubernetes runtime protection and eBPF-based security telemetry.
-- Security detection engineering, investigation and incident response.
-
-Existing application metrics and OpenTelemetry instrumentation are
-preserved for future integration.
+Application delivery does not provision a new EKS cluster. The AWS bootstrap foundation must be available for image publishing.
 
 ## Repository structure
 
@@ -302,8 +229,8 @@ preserved for future integration.
 | ---------------------- | ------------------------------------------ |
 | `.github/workflows/`   | CI/CD and infrastructure orchestration     |
 | `.github/actions/`     | Reusable composite actions                 |
-| `terraform/bootstrap/` | Persistent AWS foundation                  |
-| `deploy/`              | EKS and platform configuration             |
+| `terraform/bootstrap/` | AWS bootstrap foundation                   |
+| `deploy/`              | Kubernetes platform configuration          |
 | `gitops/`              | Argo CD application definitions            |
 | `src/`                 | Application source, Helm charts and tests  |
 | `scripts/`             | Bootstrap and engineering utilities        |
@@ -311,22 +238,30 @@ preserved for future integration.
 
 ## Documentation
 
-- [AWS bootstrap](docs/deployment/bootstrap.md)
-- [EKS provisioning](docs/deployment/eks-provisioning.md)
-- [Image publishing](docs/deployment/image-publishing.md)
-- [AWS Load Balancer Controller](docs/deployment/aws-load-balancer-controller.md)
-- [Developer guide](DEVELOPER_GUIDE.md)
-- [Architecture acceptance report](docs/validation/e2e-acceptance.md)
-- [Architecture decisions](docs/adr/)
-- [Security engineering guides](docs/security/README.md)
-- [Original upstream documentation](docs/upstream/README.md) (historical reference)
+| Subject                  | Reference                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| Security engineering     | [Security guides](docs/security/README.md)                                      |
+| Architecture decisions   | [ADRs](docs/adr/)                                                               |
+| Infrastructure bootstrap | [AWS bootstrap](docs/deployment/bootstrap.md)                                   |
+| Container delivery       | [Image publishing](docs/deployment/image-publishing.md)                         |
+| Kubernetes lifecycle     | [EKS provisioning](docs/deployment/eks-provisioning.md)                         |
+| Application ingress      | [AWS Load Balancer Controller](docs/deployment/aws-load-balancer-controller.md) |
+| Application engineering  | [Developer guide](DEVELOPER_GUIDE.md)                                           |
+| Application capabilities | [Features](docs/features.md)                                                    |
+| Architecture validation  | [End-to-end acceptance](docs/validation/e2e-acceptance.md)                      |
 
-## License
+## What's next
+
+- Prometheus, Grafana and OpenTelemetry integration.
+- CNAPP onboarding and cloud security use cases.
+- Kubernetes workload protection and eBPF-based runtime telemetry.
+- SIEM and XDR integration.
+- Detection engineering, investigation and response.
+
+## License and attribution
 
 [MIT-0 License](LICENSE).
 
-Based on the AWS Retail Store Sample App. Original upstream attribution
-and third-party notices are preserved.
+Based on the AWS Retail Store Sample App. Original upstream attribution, third-party notices and [upstream documentation](docs/upstream/README.md) are preserved.
 
-This project is intended for educational, research and security
-experimentation purposes, not production use.
+This project provides a production-like environment for security engineering, demonstrations and research. It is not intended for production use.

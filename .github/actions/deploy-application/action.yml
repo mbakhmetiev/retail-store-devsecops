@@ -11,7 +11,7 @@ runs:
     - name: Initialize Argo CD AppProject
       shell: bash
       run: |
-        kubectl apply -f gitops/retail-store/project.yaml
+        kubectl apply -f "$RUNNER_TEMP/project.yaml"
 
     - name: Initialize Argo CD Application
       shell: bash

@@ -118,8 +118,12 @@ Set `TF_STATE_BUCKET` to `retail-store-tfstate-ACCOUNT_ID`, using your AWS accou
 
 Never commit `.env`, credentials, Terraform state or saved plans.
 
-When deploying from a fork, review the repository URL and allowed
-source repositories in `gitops/retail-store/`.
+When deploying from a fork, the Argo CD Application and AppProject
+automatically use the repository identified by `GITHUB_REPOSITORY`.
+
+Both GitOps manifests are rendered and validated before infrastructure
+provisioning. The AppProject permits only the deploying repository.
+No manual modification of the GitOps templates is required.
 
 ### Provision the persistent foundation
 

@@ -4,9 +4,10 @@ description: Render and validate GitOps application configuration
 runs:
   using: composite
   steps:
-    - name: Render Argo CD Application
+    - name: Render Argo CD configuration
       shell: bash
       run: |
+        : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
         : "${AWS_ECR_REGISTRY:?AWS_ECR_REGISTRY is required}"
         : "${AWS_ECR_REPOSITORY_PREFIX:?AWS_ECR_REPOSITORY_PREFIX is required}"
         : "${APP_DOMAIN:?APP_DOMAIN is required}"
@@ -14,15 +15,22 @@ runs:
         : "${ROUTE53_HOSTED_ZONE_ID:?Hosted zone ID is required}"
 
         # shellcheck disable=SC2016
+        envsubst '${GITHUB_REPOSITORY}' \
+          < gitops/retail-store/project.yaml.tpl \
+          > "$RUNNER_TEMP/project.yaml"
+
+        # shellcheck disable=SC2016
         envsubst \
-          '${AWS_ECR_REGISTRY} ${AWS_ECR_REPOSITORY_PREFIX} ${APP_DOMAIN} ${ACM_CERTIFICATE_ARN}' \
+          '${GITHUB_REPOSITORY} ${AWS_ECR_REGISTRY} ${AWS_ECR_REPOSITORY_PREFIX} ${APP_DOMAIN} ${ACM_CERTIFICATE_ARN}' \
           < gitops/retail-store/application.yaml.tpl \
           > "$RUNNER_TEMP/application.yaml"
 
+        cat "$RUNNER_TEMP/project.yaml"
         cat "$RUNNER_TEMP/application.yaml"
 
     - name: Validate application configuration
       shell: bash
       run: |
         ./scripts/validate-app-config.sh \
-          "$RUNNER_TEMP/application.yaml"
+          "$RUNNER_TEMP/application.yaml" \
+          "$RUNNER_TEMP/project.yaml"

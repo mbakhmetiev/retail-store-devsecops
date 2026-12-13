@@ -7,7 +7,7 @@ spec:
   description: Disposable retail store application
 
   sourceRepos:
-    - https://github.com/mbakhmetiev/retail-store-devsecops.git
+    - "https://github.com/${GITHUB_REPOSITORY}.git"
 
   destinations:
     - server: https://kubernetes.default.svc

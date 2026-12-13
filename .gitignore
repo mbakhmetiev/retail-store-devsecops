@@ -43,3 +43,28 @@ screenshots
 
 # Terraform execution plans
 *.tfplan
+
+# Local environment overrides
+.env.*
+!.env.example
+
+# Credentials and cryptographic material
+.aws/
+.ssh/
+credentials
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.der
+*.p7b
+id_rsa
+id_ed25519
+
+# Kubernetes access configuration
+kubeconfig
+kubeconfig.*

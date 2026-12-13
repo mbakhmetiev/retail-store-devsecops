@@ -9,7 +9,7 @@ spec:
   project: retail-store
 
   source:
-    repoURL: https://github.com/mbakhmetiev/retail-store-devsecops.git
+    repoURL: "https://github.com/${GITHUB_REPOSITORY}.git"
     targetRevision: main
     path: src/app/chart
     helm:

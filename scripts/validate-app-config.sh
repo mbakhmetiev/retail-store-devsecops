@@ -4,8 +4,10 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-PROJECT_FILE="${PROJECT_ROOT}/gitops/retail-store/project.yaml"
-APPLICATION_FILE="${1:?Usage: validate-app-config.sh <rendered-application.yaml>}"
+APPLICATION_FILE="${1:?Usage: validate-app-config.sh <rendered-application.yaml> <rendered-project.yaml>}"
+PROJECT_FILE="${2:?Rendered AppProject file is required}"
+
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 
 : "${APP_NAMESPACE:?APP_NAMESPACE is required}"
 : "${ARGOCD_NAMESPACE:?ARGOCD_NAMESPACE is required}"
@@ -94,7 +96,21 @@ fi
 
 echo "PASS: AppProject destination authorization"
 
+[[ "$GITHUB_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] ||
+  fail "GITHUB_REPOSITORY must use owner/repository format"
+
+EXPECTED_REPO="https://github.com/${GITHUB_REPOSITORY}.git"
 SOURCE_REPO=$(yq '.spec.source.repoURL' "$APPLICATION_FILE")
+
+check_equal \
+  "Application source repository" \
+  "$EXPECTED_REPO" \
+  "$SOURCE_REPO"
+
+check_equal \
+  "AppProject allowed repository count" \
+  "1" \
+  "$(yq '.spec.sourceRepos | length' "$PROJECT_FILE")"
 
 if ! SOURCE_REPO="$SOURCE_REPO" yq -e '
   .spec.sourceRepos[] |
@@ -105,11 +121,13 @@ fi
 
 echo "PASS: AppProject source repository authorization"
 
-if grep -qF "\${" "$APPLICATION_FILE"; then
-  fail "Application manifest contains unresolved variable placeholders"
-fi
+for file in "$PROJECT_FILE" "$APPLICATION_FILE"; do
+  if grep -qF '${' "$file"; then
+    fail "Manifest contains unresolved variable placeholders: $file"
+  fi
+done
 
-echo "PASS: No unresolved application variables"
+echo "PASS: No unresolved GitOps variables"
 
 check_equal \
   "Application Helm parameter count" \

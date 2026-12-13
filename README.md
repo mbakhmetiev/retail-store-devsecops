@@ -38,7 +38,7 @@ Based on the [AWS Retail Store Sample App](https://github.com/aws-containers/ret
 
 **Reuse application engineering. Build security engineering.**
 
-## Technical architecture
+## Project architecture
 
 ```mermaid
 flowchart TD

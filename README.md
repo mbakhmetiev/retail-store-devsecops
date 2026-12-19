@@ -225,16 +225,16 @@ Application delivery does not provision a new EKS cluster. The AWS bootstrap fou
 
 ## Repository structure
 
-| Directory              | Purpose                                    |
-| ---------------------- | ------------------------------------------ |
-| `.github/workflows/`   | CI/CD and infrastructure orchestration     |
-| `.github/actions/`     | Reusable composite actions                 |
-| `terraform/bootstrap/` | AWS bootstrap foundation                   |
-| `deploy/`              | Kubernetes platform configuration          |
-| `gitops/`              | Argo CD application definitions            |
-| `src/`                 | Application source, Helm charts and tests  |
-| `scripts/`             | Bootstrap and engineering utilities        |
-| `docs/`                | Architecture and operational documentation |
+| Directory                  | Purpose                                    |
+| -------------------------- | ------------------------------------------ |
+| `.github/workflows/`       | CI/CD and infrastructure orchestration     |
+| `.github/actions/`         | Reusable composite actions                 |
+| `terraform/aws/bootstrap/` | AWS bootstrap foundation                   |
+| `deploy/`                  | Kubernetes platform configuration          |
+| `gitops/`                  | Argo CD application definitions            |
+| `src/`                     | Application source, Helm charts and tests  |
+| `scripts/`                 | Bootstrap and engineering utilities        |
+| `docs/`                    | Architecture and operational documentation |
 
 ## Documentation
 

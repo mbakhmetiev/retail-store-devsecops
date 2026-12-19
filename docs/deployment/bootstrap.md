@@ -21,13 +21,13 @@ flowchart TD
     R -->|Registry state| S3
 ```
 
-| Component                               | Lifecycle                           | Management                     |
-| --------------------------------------- | ----------------------------------- | ------------------------------ |
-| S3 state bucket                         | Persistent                          | `scripts/bootstrap-state.sh`   |
-| GitHub OIDC provider and both IAM roles | Persistent                          | `terraform/bootstrap/identity` |
-| Private ECR repositories                | Persistent, independently removable | `terraform/bootstrap/registry` |
-| GitHub Actions repository variables     | Persistent configuration            | `scripts/configure-github.sh`  |
-| VPC, EKS, application and load balancer | Disposable                          | eksctl / GitHub Actions        |
+| Component                               | Lifecycle                           | Management                         |
+| --------------------------------------- | ----------------------------------- | ---------------------------------- |
+| S3 state bucket                         | Persistent                          | `scripts/bootstrap-state.sh`       |
+| GitHub OIDC provider and both IAM roles | Persistent                          | `terraform/aws/bootstrap/identity` |
+| Private ECR repositories                | Persistent, independently removable | `terraform/aws/bootstrap/registry` |
+| GitHub Actions repository variables     | Persistent configuration            | `scripts/configure-github.sh`      |
+| VPC, EKS, application and load balancer | Disposable                          | eksctl / GitHub Actions            |
 
 Keeping identity and registry state separate allows registry maintenance without recreating the federation configuration. Both modules use the same repository naming inputs; identity constructs repository ARNs without reading registry remote state. Keep those inputs consistent.
 
@@ -162,12 +162,12 @@ No static AWS credentials are required in GitHub.
 Initialize both independent roots:
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity init \
+terraform -chdir=terraform/aws/bootstrap/identity init \
   -backend-config="bucket=${TF_STATE_BUCKET}" \
   -backend-config="region=${AWS_REGION}" \
   -backend-config="key=${TF_STATE_KEY_IDENTITY}"
 
-terraform -chdir=terraform/bootstrap/registry init \
+terraform -chdir=terraform/aws/bootstrap/registry init \
   -backend-config="bucket=${TF_STATE_BUCKET}" \
   -backend-config="region=${AWS_REGION}" \
   -backend-config="key=${TF_STATE_KEY_REGISTRY}"
@@ -178,19 +178,19 @@ For an existing checkout, use `-reconfigure` only when intentionally reconnectin
 Validate and review the identity plan:
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity validate
-terraform -chdir=terraform/bootstrap/identity plan -out=identity.tfplan
-terraform -chdir=terraform/bootstrap/identity show identity.tfplan
-terraform -chdir=terraform/bootstrap/identity apply identity.tfplan
+terraform -chdir=terraform/aws/bootstrap/identity validate
+terraform -chdir=terraform/aws/bootstrap/identity plan -out=identity.tfplan
+terraform -chdir=terraform/aws/bootstrap/identity show identity.tfplan
+terraform -chdir=terraform/aws/bootstrap/identity apply identity.tfplan
 ```
 
 Repeat for the registry:
 
 ```bash
-terraform -chdir=terraform/bootstrap/registry validate
-terraform -chdir=terraform/bootstrap/registry plan -out=registry.tfplan
-terraform -chdir=terraform/bootstrap/registry show registry.tfplan
-terraform -chdir=terraform/bootstrap/registry apply registry.tfplan
+terraform -chdir=terraform/aws/bootstrap/registry validate
+terraform -chdir=terraform/aws/bootstrap/registry plan -out=registry.tfplan
+terraform -chdir=terraform/aws/bootstrap/registry show registry.tfplan
+terraform -chdir=terraform/aws/bootstrap/registry apply registry.tfplan
 ```
 
 Review each plan before applying. If the OIDC provider already exists in the account, establish its ownership and import it if appropriate instead of attempting to create a duplicate or taking ownership of a shared provider without agreement.
@@ -219,10 +219,10 @@ The registry module creates `retail-store-sample-{component}` repositories for c
 ## 7. Validate AWS resources
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity state list
-terraform -chdir=terraform/bootstrap/registry state list
-terraform -chdir=terraform/bootstrap/identity output
-terraform -chdir=terraform/bootstrap/registry output
+terraform -chdir=terraform/aws/bootstrap/identity state list
+terraform -chdir=terraform/aws/bootstrap/registry state list
+terraform -chdir=terraform/aws/bootstrap/identity output
+terraform -chdir=terraform/aws/bootstrap/registry output
 
 aws iam get-role --role-name retail-store-github-ecr-publish \
   --query 'Role.{Arn:Arn,Trust:AssumeRolePolicyDocument,MaxSessionDuration:MaxSessionDuration}'
@@ -243,8 +243,8 @@ aws ecr describe-repositories --region "$AWS_REGION" \
 Verify the exact trust subject, audience, role permissions, six repository names and registry settings. Run both plans again; the expected result is no changes.
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity plan
-terraform -chdir=terraform/bootstrap/registry plan
+terraform -chdir=terraform/aws/bootstrap/identity plan
+terraform -chdir=terraform/aws/bootstrap/registry plan
 ```
 
 ## 8. Configure GitHub Actions
@@ -387,11 +387,11 @@ Resolve active or queued operations before proceeding.
 aws iam list-roles \
   --query "Roles[?contains(to_string(AssumeRolePolicyDocument), 'token.actions.githubusercontent.com')].RoleName"
 
-terraform -chdir=terraform/bootstrap/registry state list
-terraform -chdir=terraform/bootstrap/identity state list
+terraform -chdir=terraform/aws/bootstrap/registry state list
+terraform -chdir=terraform/aws/bootstrap/identity state list
 
-terraform -chdir=terraform/bootstrap/registry plan -destroy
-terraform -chdir=terraform/bootstrap/identity plan -destroy
+terraform -chdir=terraform/aws/bootstrap/registry plan -destroy
+terraform -chdir=terraform/aws/bootstrap/identity plan -destroy
 ```
 
 Verify that the GitHub OIDC provider has no external dependencies.
@@ -404,7 +404,7 @@ required for future investigations.
 #### 3. Destroy registry and identity resources
 
 ```bash
-terraform -chdir=terraform/bootstrap/registry destroy
+terraform -chdir=terraform/aws/bootstrap/registry destroy
 ```
 
 The configured `force_delete = true` permits deletion of nonempty
@@ -414,7 +414,7 @@ permanently removed.
 After registry destruction succeeds:
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity destroy
+terraform -chdir=terraform/aws/bootstrap/identity destroy
 ```
 
 Review each destruction plan and approve interactively.
@@ -422,8 +422,8 @@ Review each destruction plan and approve interactively.
 #### 4. Verify Terraform-managed resource removal
 
 ```bash
-terraform -chdir=terraform/bootstrap/registry state list
-terraform -chdir=terraform/bootstrap/identity state list
+terraform -chdir=terraform/aws/bootstrap/registry state list
+terraform -chdir=terraform/aws/bootstrap/identity state list
 
 aws ecr describe-repositories --region "$AWS_REGION"
 

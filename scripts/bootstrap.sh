@@ -77,7 +77,7 @@ fi
 
 bash scripts/bootstrap-state.sh
 bootstrap_root() {
-  local directory="terraform/bootstrap/$1"
+  local directory="terraform/aws/bootstrap/$1"
   terraform -chdir="$directory" init -reconfigure \
     -backend-config="bucket=$TF_STATE_BUCKET" \
     -backend-config="region=$AWS_REGION" \

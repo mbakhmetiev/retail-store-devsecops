@@ -65,7 +65,7 @@ The controller uses the upstream IAM policy corresponding to AWS Load Balancer C
 The policy is retained in:
 
 ```text
-terraform/bootstrap/identity/policies/aws-load-balancer-controller.json
+terraform/aws/bootstrap/identity/policies/aws-load-balancer-controller.json
 ```
 
 The upstream source is:
@@ -103,7 +103,7 @@ The GitHub infrastructure deployment role is authorized to attach and detach the
 This permission is defined in:
 
 ```text
-terraform/bootstrap/identity/policies/eks-deploy.json.tftpl
+terraform/aws/bootstrap/identity/policies/eks-deploy.json.tftpl
 ```
 
 The policy attachment permission is restricted by both the IAM role ARN and the intended managed policy ARN.
@@ -425,7 +425,7 @@ Verify that the persistent controller policy remains available:
 ```bash
 aws iam get-policy \
   --policy-arn "$(terraform \
-    -chdir=terraform/bootstrap/identity \
+    -chdir=terraform/aws/bootstrap/identity \
     output -raw aws_load_balancer_controller_policy_arn)" \
   --query 'Policy.{Name:PolicyName,Attachments:AttachmentCount,Version:DefaultVersionId}' \
   --output json

@@ -182,7 +182,7 @@ The only authorized deployment policy must be the `main` branch.
 
 Infrastructure deployment workflows use a dedicated GitHub environment named `infrastructure`.
 
-Unlike the ECR publishing role, the infrastructure deployment role uses an environment-specific OIDC trust condition. Both roles share the persistent GitHub OIDC provider and are managed by `terraform/bootstrap/identity`. See [AWS bootstrap](bootstrap.md) for the trust policy and Terraform procedure.
+Unlike the ECR publishing role, the infrastructure deployment role uses an environment-specific OIDC trust condition. Both roles share the persistent GitHub OIDC provider and are managed by `terraform/aws/bootstrap/identity`. See [AWS bootstrap](bootstrap.md) for the trust policy and Terraform procedure.
 
 Because an environment-specific OIDC subject does not identify the originating branch, the GitHub environment deployment branch policy provides an essential additional security control.
 
@@ -215,7 +215,7 @@ GitHub configuration variables must not use the reserved `GITHUB_` prefix. The d
 
 ## Infrastructure IAM permissions
 
-The persistent role `retail-store-github-infra-deploy` is managed by Terraform in `terraform/bootstrap/identity`. Its inline policy `eks-infrastructure-management` is rendered from `policies/eks-deploy.json.tftpl`. The cluster name is passed to Terraform through `TF_VAR_eks_cluster_name` to scope eksctl-generated resource names, not to provision EKS with Terraform.
+The persistent role `retail-store-github-infra-deploy` is managed by Terraform in `terraform/aws/bootstrap/identity`. Its inline policy `eks-infrastructure-management` is rendered from `policies/eks-deploy.json.tftpl`. The cluster name is passed to Terraform through `TF_VAR_eks_cluster_name` to scope eksctl-generated resource names, not to provision EKS with Terraform.
 
 | Permission group                | Scope and purpose                                                                        |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -236,9 +236,9 @@ Apply persistent IAM changes separately from the disposable lifecycle:
 
 ```bash
 source .env
-terraform -chdir=terraform/bootstrap/identity plan
-terraform -chdir=terraform/bootstrap/identity apply
-terraform -chdir=terraform/bootstrap/identity plan
+terraform -chdir=terraform/aws/bootstrap/identity plan
+terraform -chdir=terraform/aws/bootstrap/identity apply
+terraform -chdir=terraform/aws/bootstrap/identity plan
 ```
 
 Review the plan before applying. The final plan should report no changes. See [AWS bootstrap](bootstrap.md) for backend initialization.
@@ -386,8 +386,8 @@ Deleted NAT gateways and terminated instances may remain visible temporarily. Ta
 Verify persistent bootstrap resources remain intact:
 
 ```bash
-terraform -chdir=terraform/bootstrap/identity plan
-terraform -chdir=terraform/bootstrap/registry plan
+terraform -chdir=terraform/aws/bootstrap/identity plan
+terraform -chdir=terraform/aws/bootstrap/registry plan
 ```
 
 Both plans should report no changes. Preserve the S3 state bucket, six ECR repositories and their images, GitHub OIDC provider and roles, existing ACM certificate and Route 53 hosted zone. Verify the certificate and hosted zone separately when relevant.

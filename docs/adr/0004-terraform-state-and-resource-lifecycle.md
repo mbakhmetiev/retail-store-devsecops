@@ -18,8 +18,8 @@ Separate Terraform root modules and remote states according to resource lifecycl
 
 | Root module                         | Responsibility                                                             | Lifecycle             |
 | ----------------------------------- | -------------------------------------------------------------------------- | --------------------- |
-| `terraform/bootstrap/identity`      | GitHub OIDC provider, publishing and infrastructure IAM roles and policies | Long-lived            |
-| `terraform/bootstrap/registry`      | Private ECR repositories                                                   | Independently managed |
+| `terraform/aws/bootstrap/identity`  | GitHub OIDC provider, publishing and infrastructure IAM roles and policies | Long-lived            |
+| `terraform/aws/bootstrap/registry`  | Private ECR repositories                                                   | Independently managed |
 | Application infrastructure (eksctl) | VPC, EKS and associated application infrastructure                         | Disposable            |
 
 Use a shared, versioned S3 backend bucket with independent state keys for each root module. Retain encryption and native S3 state locking.

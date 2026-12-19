@@ -112,19 +112,19 @@ AWS_ACCOUNT_ID=$(aws sts get-caller-identity \
   --output text)
 
 AWS_ECR_ROLE_ARN=$(terraform \
-  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  -chdir="${PROJECT_ROOT}/terraform/aws/bootstrap/identity" \
   output -raw github_ecr_publish_role_arn)
 
 AWS_INFRA_ROLE_ARN=$(terraform \
-  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  -chdir="${PROJECT_ROOT}/terraform/aws/bootstrap/identity" \
   output -raw github_infra_deploy_role_arn)
 
 AWS_LBC_POLICY_ARN=$(terraform \
-  -chdir="${PROJECT_ROOT}/terraform/bootstrap/identity" \
+  -chdir="${PROJECT_ROOT}/terraform/aws/bootstrap/identity" \
   output -raw aws_load_balancer_controller_policy_arn)
 
 AWS_ECR_REGISTRY=$(terraform \
-  -chdir="${PROJECT_ROOT}/terraform/bootstrap/registry" \
+  -chdir="${PROJECT_ROOT}/terraform/aws/bootstrap/registry" \
   output -raw ecr_registry)
 
 : "${AWS_ACCOUNT_ID:?Unable to retrieve AWS account ID}"

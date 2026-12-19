@@ -66,7 +66,7 @@ jobs:
           tools: kubectl jq yq
 
       - name: Configure AWS credentials
-        uses: ./.github/actions/configure-aws
+        uses: ./.github/actions/aws/configure-aws
         with:
           role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -76,7 +76,7 @@ jobs:
 
       - name: Discover verification environment
         id: cluster
-        uses: ./.github/actions/discover-verification-environment
+        uses: ./.github/actions/aws/discover-verification-environment
 
       - name: Verify application release
         if: steps.cluster.outputs.exists == 'true'

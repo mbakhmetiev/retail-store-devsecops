@@ -59,7 +59,7 @@ jobs:
           jq --version
 
       - name: Configure AWS credentials
-        uses: ./.github/actions/configure-aws
+        uses: ./.github/actions/aws/configure-aws
         with:
           role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -69,18 +69,18 @@ jobs:
 
       - name: Discover Environment
         id: cluster
-        uses: ./.github/actions/discover-environment
+        uses: ./.github/actions/aws/discover-environment
 
       - name: Remove Application DNS
-        uses: ./.github/actions/remove-application-dns
+        uses: ./.github/actions/aws/remove-application-dns
 
       - name: Destroy application
         id: application-resources
         if: steps.cluster.outputs.exists == 'true'
-        uses: ./.github/actions/destroy-application
+        uses: ./.github/actions/aws/destroy-application
 
       - name: Destroy EKS infrastructure
-        uses: ./.github/actions/destroy-eks
+        uses: ./.github/actions/aws/destroy-eks
         with:
           cluster-exists: ${{ steps.cluster.outputs.exists }}
           vpc-id: ${{ steps.application-resources.outputs.vpc-id }}

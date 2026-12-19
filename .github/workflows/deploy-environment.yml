@@ -80,10 +80,10 @@ jobs:
           openssl version
 
       - name: Validate Deployment Configuration
-        uses: ./.github/actions/validate-deployment-config
+        uses: ./.github/actions/aws/validate-deployment-config
 
       - name: Configure AWS credentials
-        uses: ./.github/actions/configure-aws
+        uses: ./.github/actions/aws/configure-aws
         with:
           role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -92,19 +92,19 @@ jobs:
           role-duration-seconds: 3600
 
       - name: Provision EKS infrastructure
-        uses: ./.github/actions/provision-eks
+        uses: ./.github/actions/aws/provision-eks
 
       - name: Bootstrap Argo CD
         uses: ./.github/actions/bootstrap-argocd
 
       - name: Bootstrap AWS Load Balancer Controller
-        uses: ./.github/actions/bootstrap-alb-controller
+        uses: ./.github/actions/aws/bootstrap-alb-controller
 
       - name: Deploy application
         uses: ./.github/actions/deploy-application
 
       - name: Configure application ingress
-        uses: ./.github/actions/configure-application-ingress
+        uses: ./.github/actions/aws/configure-application-ingress
 
       - name: Verify Application Endpoint
         uses: ./.github/actions/verify-application-endpoint

@@ -7,6 +7,75 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "${PROJECT_ROOT}/.env"
 
+GITHUB_VARIABLES=(
+  DEPLOYMENT_BRANCH
+  AWS_ACCOUNT_ID
+  AWS_REGION
+  AWS_ECR_ROLE_ARN
+  AWS_ECR_REGISTRY
+  APP_DOMAIN
+  ROUTE53_HOSTED_ZONE_ID
+  ACM_CERTIFICATE_ARN
+  EKS_CLUSTER_NAME
+  EKS_KUBERNETES_VERSION
+  EKS_AVAILABILITY_ZONE_1
+  EKS_AVAILABILITY_ZONE_2
+  EKS_VPC_CIDR
+  EKS_NAT_GATEWAY
+  EKS_NODEGROUP_NAME
+  EKS_NODE_INSTANCE_TYPE
+  EKS_NODE_DESIRED_CAPACITY
+  EKS_NODE_MIN_SIZE
+  EKS_NODE_MAX_SIZE
+  EKS_NODE_VOLUME_SIZE
+  EKS_NODE_VOLUME_TYPE
+  EKS_NODE_AMI_FAMILY
+  PROJECT_NAME
+  ENVIRONMENT
+  INFRA_DEPLOYMENT_ENVIRONMENT
+  AWS_INFRA_ROLE_ARN
+  AWS_LBC_POLICY_ARN
+  APP_NAMESPACE
+  ARGOCD_NAMESPACE
+  ARGOCD_APP_NAME
+  AWS_ECR_REPOSITORY_PREFIX
+  APP_SYNC_TIMEOUT
+)
+
+destroy_variables() {
+  local existing variable answer
+  local repo=${GITHUB_REPOSITORY:?}
+  existing=$(gh api --paginate "repos/$repo/actions/variables?per_page=100" \
+    --jq '.variables[].name')
+  local pending=()
+  for variable in "${GITHUB_VARIABLES[@]}" CLOUD; do
+    if grep -Fxq "$variable" <<<"$existing"; then
+      pending+=("$variable")
+    fi
+  done
+
+  if [[ ${#pending[@]} == 0 ]]; then
+    echo "No project variables left in $repo"
+    return
+  fi
+
+  printf '  %s\n' "${pending[@]}"
+  read -r -p "Delete these repository variables? Type $repo to confirm: " answer
+  [[ "$answer" == "$repo" ]] || exit 1
+  for variable in "${pending[@]}"; do
+    gh variable delete "$variable" --repo "$repo"
+  done
+}
+
+if [[ $# -gt 1 ]]; then
+  echo "Usage: $0 [branch|--destroy]" >&2
+  exit 2
+fi
+if [[ ${1:-} == --destroy ]]; then
+  destroy_variables
+  exit 0
+fi
+
 DEPLOYMENT_BRANCH=${1:-main}
 case "$DEPLOYMENT_BRANCH" in
   main) ;;
@@ -96,39 +165,7 @@ echo "ECR repo prefix:   ${AWS_ECR_REPOSITORY_PREFIX}"
 
 echo "=== Configuring GitHub Actions variables ==="
 
-for variable in \
-  DEPLOYMENT_BRANCH \
-  AWS_ACCOUNT_ID \
-  AWS_REGION \
-  AWS_ECR_ROLE_ARN \
-  AWS_ECR_REGISTRY \
-  APP_DOMAIN \
-  ROUTE53_HOSTED_ZONE_ID \
-  ACM_CERTIFICATE_ARN \
-  EKS_CLUSTER_NAME \
-  EKS_KUBERNETES_VERSION \
-  EKS_AVAILABILITY_ZONE_1 \
-  EKS_AVAILABILITY_ZONE_2 \
-  EKS_VPC_CIDR \
-  EKS_NAT_GATEWAY \
-  EKS_NODEGROUP_NAME \
-  EKS_NODE_INSTANCE_TYPE \
-  EKS_NODE_DESIRED_CAPACITY \
-  EKS_NODE_MIN_SIZE \
-  EKS_NODE_MAX_SIZE \
-  EKS_NODE_VOLUME_SIZE \
-  EKS_NODE_VOLUME_TYPE \
-  EKS_NODE_AMI_FAMILY \
-  PROJECT_NAME \
-  ENVIRONMENT \
-  INFRA_DEPLOYMENT_ENVIRONMENT \
-  AWS_INFRA_ROLE_ARN \
-  AWS_LBC_POLICY_ARN \
-  APP_NAMESPACE \
-  ARGOCD_NAMESPACE \
-  ARGOCD_APP_NAME \
-  AWS_ECR_REPOSITORY_PREFIX \
-  APP_SYNC_TIMEOUT; do
+for variable in "${GITHUB_VARIABLES[@]}"; do
   if [[ -z "${!variable:-}" ]]; then
     echo "ERROR: ${variable} is required" >&2
     exit 1

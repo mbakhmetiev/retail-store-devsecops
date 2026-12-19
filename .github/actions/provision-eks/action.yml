@@ -7,7 +7,7 @@ runs:
     - name: Render EKS configuration
       shell: bash
       run: |
-        template=deploy/eks/cluster.yaml.tpl
+        template=deploy/aws/eks/cluster.yaml.tpl
 
         for variable in $(envsubst --variables "$(cat "$template")" | sort -u); do
           if [[ -z "${!variable:-}" ]]; then

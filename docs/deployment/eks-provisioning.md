@@ -30,7 +30,7 @@ sudo apt install gettext-base
 
 ## Cluster configuration
 
-The version-controlled template is `deploy/eks/cluster.yaml.tpl`. Environment-specific values are externalized in `.env` and `.env.example`. The local `.env` is not committed. GitHub Actions supplies equivalent environment variables during deployment.
+The version-controlled template is `deploy/aws/eks/cluster.yaml.tpl`. Environment-specific values are externalized in `.env` and `.env.example`. The local `.env` is not committed. GitHub Actions supplies equivalent environment variables during deployment.
 
 | Parameter                         | Initial configuration  |
 | --------------------------------- | ---------------------- |
@@ -95,7 +95,7 @@ Render the template for inspection:
 
 ```bash
 source .env
-envsubst < deploy/eks/cluster.yaml.tpl
+envsubst < deploy/aws/eks/cluster.yaml.tpl
 ```
 
 Check that every referenced variable is set and nonempty before rendering (Bash):
@@ -104,13 +104,13 @@ Check that every referenced variable is set and nonempty before rendering (Bash)
 (
   set -euo pipefail
   source .env
-  for var in $(envsubst --variables "$(cat deploy/eks/cluster.yaml.tpl)" | sort -u); do
+  for var in $(envsubst --variables "$(cat deploy/aws/eks/cluster.yaml.tpl)" | sort -u); do
     if [[ -z "${!var:-}" ]]; then
       printf 'Missing required variable: %s\n' "$var" >&2
       exit 1
     fi
   done
-  envsubst < deploy/eks/cluster.yaml.tpl |
+  envsubst < deploy/aws/eks/cluster.yaml.tpl |
     eksctl create cluster -f - --dry-run
 )
 ```
@@ -254,7 +254,7 @@ Workflow: `.github/workflows/deploy-environment.yml`.
 1. Check out the repository and initialize mise without installing the full application toolchain.
 2. Install the required infrastructure tools: eksctl, kubectl, Helm, jq and yq.
 3. Assume the infrastructure IAM role using `aws-actions/configure-aws-credentials@v6.3.1`, checking the expected AWS account. Session name: `github-eks-deploy`; duration: 3600 seconds.
-4. Populate environment variables from repository configuration, check all template variables, and render `deploy/eks/cluster.yaml.tpl` into `$RUNNER_TEMP/cluster.yaml`.
+4. Populate environment variables from repository configuration, check all template variables, and render `deploy/aws/eks/cluster.yaml.tpl` into `$RUNNER_TEMP/cluster.yaml`.
 5. Validate with `eksctl create cluster -f "$RUNNER_TEMP/cluster.yaml" --dry-run`.
 6. Provision using `eksctl create cluster -f "$RUNNER_TEMP/cluster.yaml"`.
 7. Verify cluster status, update kubeconfig and list nodes and pods using the same assumed role.

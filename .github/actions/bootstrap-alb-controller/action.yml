@@ -39,7 +39,7 @@ runs:
           eks/aws-load-balancer-controller \
           --version 3.7.1 \
           --namespace kube-system \
-          --values deploy/aws-load-balancer-controller/values.yaml \
+          --values deploy/aws/load-balancer-controller/values.yaml \
           --set clusterName="$EKS_CLUSTER_NAME" \
           --set region="$AWS_REGION" \
           --set vpcId="$VPC_ID" \

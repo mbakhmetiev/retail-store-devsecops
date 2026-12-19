@@ -134,7 +134,7 @@ This separates infrastructure provisioning permissions from controller runtime p
 The controller configuration is maintained in:
 
 ```text
-deploy/aws-load-balancer-controller/values.yaml
+deploy/aws/load-balancer-controller/values.yaml
 ```
 
 The deployment profile is:
@@ -178,7 +178,7 @@ Validate the deployment profile:
 
 ```bash
 helm lint /tmp/aws-load-balancer-controller \
-  --values deploy/aws-load-balancer-controller/values.yaml \
+  --values deploy/aws/load-balancer-controller/values.yaml \
   --kube-version 1.36.0 \
   --set clusterName="$EKS_CLUSTER_NAME" \
   --set region="$AWS_REGION" \
@@ -191,7 +191,7 @@ Render the Kubernetes resources for inspection:
 helm template aws-load-balancer-controller \
   /tmp/aws-load-balancer-controller \
   --namespace kube-system \
-  --values deploy/aws-load-balancer-controller/values.yaml \
+  --values deploy/aws/load-balancer-controller/values.yaml \
   --kube-version 1.36.0 \
   --set clusterName="$EKS_CLUSTER_NAME" \
   --set region="$AWS_REGION" \
@@ -264,7 +264,7 @@ helm upgrade --install aws-load-balancer-controller \
   eks/aws-load-balancer-controller \
   --version 3.7.1 \
   --namespace kube-system \
-  --values deploy/aws-load-balancer-controller/values.yaml \
+  --values deploy/aws/load-balancer-controller/values.yaml \
   --set clusterName="$EKS_CLUSTER_NAME" \
   --set region="$AWS_REGION" \
   --set vpcId="$VPC_ID" \

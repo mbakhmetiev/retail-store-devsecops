@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - main
+      - feature/multi-cloud
     paths:
       - "src/app/chart/values-release.yaml"
 
@@ -21,9 +22,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reject-invalid-target:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref_type != 'branch' || github.ref_name != vars.DEPLOYMENT_BRANCH || vars.CLOUD != 'aws')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Run AWS bootstrap and select the configured deployment branch."
+          exit 1
+
   verify:
     name: Verify application deployment
-    if: github.ref == 'refs/heads/main'
+    if: github.ref_type == 'branch' && github.ref_name == vars.DEPLOYMENT_BRANCH && vars.CLOUD == 'aws'
     runs-on: ubuntu-latest
     environment: ${{ vars.INFRA_DEPLOYMENT_ENVIRONMENT }}
     timeout-minutes: 10

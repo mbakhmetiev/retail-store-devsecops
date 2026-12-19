@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/multi-cloud
     paths:
       - "src/**"
       - "!src/app/chart/**"
@@ -29,8 +30,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  reject-invalid-target:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref_type != 'branch' || github.ref_name != vars.DEPLOYMENT_BRANCH || vars.CLOUD != 'aws')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Run AWS bootstrap and select the configured deployment branch."
+          exit 1
+
   artifacts:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref_type == 'branch' && github.ref_name == vars.DEPLOYMENT_BRANCH && vars.CLOUD == 'aws'
     permissions:
       contents: read
       id-token: write
@@ -62,10 +73,10 @@ jobs:
 
           RELEASE_FILE="src/app/chart/values-release.yaml"
 
-          git fetch origin main
+          git fetch origin "$GITHUB_REF"
 
-          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
-            echo "ERROR: Main has advanced since this build started."
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "ERROR: Deployment branch has advanced since this build started."
             echo "Release promotion aborted."
             exit 1
           fi
@@ -85,7 +96,7 @@ jobs:
 
           git add "$RELEASE_FILE"
           git commit -m "chore(release): promote ${GITHUB_SHA:0:12}"
-          git push origin HEAD:main
+          git push origin "HEAD:$GITHUB_REF"
 
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 

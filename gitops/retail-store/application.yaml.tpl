@@ -10,7 +10,7 @@ spec:
 
   source:
     repoURL: "https://github.com/${GITHUB_REPOSITORY}.git"
-    targetRevision: main
+    targetRevision: "${GITHUB_REF_NAME}"
     path: src/app/chart
     helm:
       releaseName: retail-store

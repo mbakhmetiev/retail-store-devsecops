@@ -6,9 +6,19 @@ on:
 permissions: {}
 
 jobs:
+  reject-invalid-target:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (github.ref_type != 'branch' || github.ref_name != vars.DEPLOYMENT_BRANCH || vars.CLOUD != 'aws')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Run AWS bootstrap and select the configured deployment branch."
+          exit 1
+
   validate:
     name: Validate AWS federation (${{ matrix.name }})
-    if: github.ref == 'refs/heads/main'
+    if: github.ref_type == 'branch' && github.ref_name == vars.DEPLOYMENT_BRANCH && vars.CLOUD == 'aws'
     runs-on: ubuntu-latest
 
     strategy:

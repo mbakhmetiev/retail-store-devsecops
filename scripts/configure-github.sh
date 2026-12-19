@@ -7,6 +7,13 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "${PROJECT_ROOT}/.env"
 
+DEPLOYMENT_BRANCH=${1:-main}
+case "$DEPLOYMENT_BRANCH" in
+  main) ;;
+  feature/multi-cloud) INFRA_DEPLOYMENT_ENVIRONMENT="$INFRA_DEPLOYMENT_ENVIRONMENT-multi-cloud" ;;
+  *) echo "Unsupported deployment branch" >&2; exit 1 ;;
+esac
+
 : "${AWS_REGION:?AWS_REGION is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${APP_NAMESPACE:?APP_NAMESPACE is required}"
@@ -90,6 +97,7 @@ echo "ECR repo prefix:   ${AWS_ECR_REPOSITORY_PREFIX}"
 echo "=== Configuring GitHub Actions variables ==="
 
 for variable in \
+  DEPLOYMENT_BRANCH \
   AWS_ACCOUNT_ID \
   AWS_REGION \
   AWS_ECR_ROLE_ARN \
@@ -155,18 +163,18 @@ echo "=== Configuring deployment branch policy ==="
 
 BRANCH_POLICY_COUNT=$(gh api \
   "${ENVIRONMENT_API}/deployment-branch-policies" \
-  --jq '[.branch_policies[] |
-    select(.name == "main" and .type == "branch")] |
+  --paginate | jq -s --arg branch "$DEPLOYMENT_BRANCH" '[.[].branch_policies[] |
+    select(.name == $branch and .type == "branch")] |
     length')
 
 if [[ "$BRANCH_POLICY_COUNT" == "0" ]]; then
   gh api \
     --method POST \
     "${ENVIRONMENT_API}/deployment-branch-policies" \
-    -f name=main \
+    -f name="$DEPLOYMENT_BRANCH" \
     -f type=branch >/dev/null
 else
-  echo "Deployment branch policy for main already exists"
+  echo "Deployment branch policy for $DEPLOYMENT_BRANCH already exists"
 fi
 
 echo "=== Verifying deployment branch policies ==="
@@ -176,12 +184,12 @@ BRANCH_POLICIES=$(gh api \
   --paginate \
   --jq '.branch_policies[] | {name, type}')
 
-if ! jq -es '
+if ! jq -es --arg branch "$DEPLOYMENT_BRANCH" '
   length == 1 and
-  .[0].name == "main" and
+  .[0].name == $branch and
   .[0].type == "branch"
 ' <<<"$BRANCH_POLICIES" >/dev/null; then
-  echo "ERROR: Only the main branch must be authorized" >&2
+  echo "ERROR: Only $DEPLOYMENT_BRANCH must be authorized" >&2
   exit 1
 fi
 

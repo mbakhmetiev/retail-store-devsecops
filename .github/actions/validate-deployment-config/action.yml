@@ -21,7 +21,7 @@ runs:
 
         # shellcheck disable=SC2016
         envsubst \
-          '${GITHUB_REPOSITORY} ${AWS_ECR_REGISTRY} ${AWS_ECR_REPOSITORY_PREFIX} ${APP_DOMAIN} ${ACM_CERTIFICATE_ARN}' \
+          '${GITHUB_REPOSITORY} ${GITHUB_REF_NAME} ${AWS_ECR_REGISTRY} ${AWS_ECR_REPOSITORY_PREFIX} ${APP_DOMAIN} ${ACM_CERTIFICATE_ARN}' \
           < gitops/retail-store/application.yaml.tpl \
           > "$RUNNER_TEMP/application.yaml"
 
